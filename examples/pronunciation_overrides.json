@@ -1,0 +1,11 @@
+{
+  "schema_version": "ovb_pronunciation_rules_v1",
+  "word_overrides": {
+    "AAC": "A. A. C.",
+    "Nguyen": "Win",
+    "worcestershire": "wuss-ter-sher"
+  },
+  "phoneme_substitutions": [],
+  "pause_style": "natural",
+  "enforce_terminal_punctuation": true
+}

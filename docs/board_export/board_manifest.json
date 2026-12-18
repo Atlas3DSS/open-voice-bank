@@ -1,0 +1,185 @@
+{
+  "schema_version": "ovb_aac_board_export_v1",
+  "created_utc": "2026-12-18T09:49:17Z",
+  "voice_name": "ex01_open_bank",
+  "n_phrases": 8,
+  "all_hard_clip_free": true,
+  "phrases": [
+    {
+      "id": "greeting_morning",
+      "category": "greetings",
+      "text": "Good morning! I am glad to see you today.",
+      "spoken_text": "Good morning! I am glad to see you today.",
+      "emotion": "happy",
+      "wav": "wav/greeting_morning.wav",
+      "mp3": "mp3/greeting_morning.mp3",
+      "wav_sha256": "83dae426a762ac0c811287a83eef1379b5539a2c6169a972bacaada29e0d85e9",
+      "audio_qa": {
+        "duration_s": 3.235,
+        "peak_linear": 0.49458,
+        "peak_dbfs": -6.12,
+        "rms_dbfs": -20.47,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": -2e-06,
+        "estimated_snr_db": 26.25,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "coffee_please",
+      "category": "everyday",
+      "text": "Could I please have a warm cup of coffee when you get a chance?",
+      "spoken_text": "Could I please have a warm cup of coffee when you get a chance?",
+      "emotion": "warm",
+      "wav": "wav/coffee_please.wav",
+      "mp3": "mp3/coffee_please.mp3",
+      "wav_sha256": "bb487f0b1e42fe886b153614320d8e081d4d115b96cec03119ee4353c8b5a3cd",
+      "audio_qa": {
+        "duration_s": 3.955,
+        "peak_linear": 0.63766,
+        "peak_dbfs": -3.91,
+        "rms_dbfs": -20.63,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": -4e-06,
+        "estimated_snr_db": 25.08,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "laugh_joke",
+      "category": "social",
+      "text": "Haha, that actually made my whole day, tell me that story again!",
+      "spoken_text": "Haha, that actually made my whole day, tell me that story again!",
+      "emotion": "laughing",
+      "wav": "wav/laugh_joke.wav",
+      "mp3": "mp3/laugh_joke.mp3",
+      "wav_sha256": "3be308dc494ba1881f89effa1efef25414d1edab9deb4ec0df9ead6cc51950d0",
+      "audio_qa": {
+        "duration_s": 5.94,
+        "peak_linear": 0.48772,
+        "peak_dbfs": -6.24,
+        "rms_dbfs": -21.76,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": 0.0,
+        "estimated_snr_db": 49.45,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "slow_clarify",
+      "category": "clarification",
+      "text": "Hold on one second, let me explain what I mean clearly.",
+      "spoken_text": "Hold on one second, let me explain what I mean clearly.",
+      "emotion": "clear",
+      "wav": "wav/slow_clarify.wav",
+      "mp3": "mp3/slow_clarify.mp3",
+      "wav_sha256": "28e2987348caacfb34257a978ddb2d24142590f2fb9978906dfc4cf58bd2aabf",
+      "audio_qa": {
+        "duration_s": 4.595,
+        "peak_linear": 0.54694,
+        "peak_dbfs": -5.24,
+        "rms_dbfs": -20.24,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": -5e-06,
+        "estimated_snr_db": 32.67,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "quiet_whisper",
+      "category": "comfort",
+      "text": "Hey, could we turn the lights down a little bit? It is bright in here.",
+      "spoken_text": "Hey, could we turn the lights down a little bit? It is bright in here.",
+      "emotion": "whisper",
+      "wav": "wav/quiet_whisper.wav",
+      "mp3": "mp3/quiet_whisper.mp3",
+      "wav_sha256": "a6e92a53703be5466fae36d87b9af5ef9ae9977b3cd101035f3ac74c980634d6",
+      "audio_qa": {
+        "duration_s": 5.94,
+        "peak_linear": 0.64299,
+        "peak_dbfs": -3.84,
+        "rms_dbfs": -21.44,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": 7e-06,
+        "estimated_snr_db": 38.41,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "thank_you",
+      "category": "social",
+      "text": "Thank you so much for being patient with me, I really appreciate it.",
+      "spoken_text": "Thank you so much for being patient with me, I really appreciate it.",
+      "emotion": "warm",
+      "wav": "wav/thank_you.wav",
+      "mp3": "mp3/thank_you.mp3",
+      "wav_sha256": "13360c976806b5be145e48b53787f3f224b306a49da104e0a1fe9704197584bf",
+      "audio_qa": {
+        "duration_s": 4.035,
+        "peak_linear": 0.50162,
+        "peak_dbfs": -5.99,
+        "rms_dbfs": -20.69,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": -0.0,
+        "estimated_snr_db": 29.69,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "sad_tired",
+      "category": "feelings",
+      "text": "I am feeling a little tired right now, could we take a short break?",
+      "spoken_text": "I am feeling a little tired right now, could we take a short break?",
+      "emotion": "sad",
+      "wav": "wav/sad_tired.wav",
+      "mp3": "mp3/sad_tired.mp3",
+      "wav_sha256": "8202ec0b7d8983431a6b12fac21003a5122222917b5b794bd38bbbdaf69f9483",
+      "audio_qa": {
+        "duration_s": 4.835,
+        "peak_linear": 0.48602,
+        "peak_dbfs": -6.27,
+        "rms_dbfs": -21.49,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": 0.0,
+        "estimated_snr_db": 49.35,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    },
+    {
+      "id": "need_help",
+      "category": "urgent",
+      "text": "Excuse me, I need a quick hand with this right now, please.",
+      "spoken_text": "Excuse me, I need a quick hand with this right now, please.",
+      "emotion": "clear",
+      "wav": "wav/need_help.wav",
+      "mp3": "mp3/need_help.mp3",
+      "wav_sha256": "359ff111215234d945ea9db7d7d10c5794e142d73f81b6c663d7fb9f0a9335f3",
+      "audio_qa": {
+        "duration_s": 4.535,
+        "peak_linear": 0.62578,
+        "peak_dbfs": -4.07,
+        "rms_dbfs": -21.82,
+        "clipped_samples": 0,
+        "clipped_fraction": 0.0,
+        "dc_offset": 8e-06,
+        "estimated_snr_db": 41.82,
+        "ceiling_dbtp": -3.5,
+        "hard_clip_free": true
+      }
+    }
+  ]
+}

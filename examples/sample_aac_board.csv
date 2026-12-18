@@ -1,0 +1,9 @@
+id,category,text,emotion,emotion_strength,cadence
+greeting_morning,greetings,"Good morning! I am glad to see you today.",happy,0.65,natural
+coffee_please,everyday,"Could I please have a warm cup of coffee when you get a chance?",warm,0.60,natural
+laugh_joke,social,"Haha, that actually made my whole day, tell me that story again!",laughing,0.75,natural
+slow_clarify,clarification,"Hold on one second, let me explain what I mean clearly.",clear,0.70,slow_clear
+quiet_whisper,comfort,"Hey, could we turn the lights down a little bit? It is bright in here.",whisper,0.65,natural
+thank_you,social,"Thank you so much for being patient with me, I really appreciate it.",warm,0.70,natural
+sad_tired,feelings,"I am feeling a little tired right now, could we take a short break?",sad,0.55,slow_clear
+need_help,urgent,"Excuse me, I need a quick hand with this right now, please.",clear,0.75,slow_clear

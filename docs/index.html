@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Voice Bank: Live Verified Audio Proof (Apache-2.0)</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --fg:#e6edf3; --muted:#9da7b3; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --border:#30363d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
+  .wrap { max-width:960px; margin:0 auto; padding:26px 18px 60px; }
+  .notice { background:#1f242c; border-left:4px solid var(--warn); padding:14px 16px; border-radius:6px; color:#f0d890; margin:14px 0 22px; font-size:0.93rem; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:22px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .stat b { display:block; font-size:1.15rem; color:var(--accent); }
+  .stat span { font-size:0.84rem; color:var(--muted); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { margin:28px 0 10px; font-size:1.25rem; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; }
+  .clip { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .clip h4 { margin:0 0 4px; font-size:1rem; }
+  .txt { margin:4px 0 6px; color:#c9d1d9; font-style:italic; }
+  .meta { margin:0 0 8px; font-size:0.83rem; color:var(--muted); }
+  .ok { color:var(--ok); font-weight:600; }
+  .bad { color:var(--bad); font-weight:600; }
+  audio { width:100%; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Open Voice Bank: Live Verified Audio Proof</h1>
+  <p>100% free, local, offline voice preservation, unclipped prosody synthesis, and code-level pronunciation control on open Apache-2.0 <code>Qwen3-TTS-12Hz-1.7B-Base</code>. Source: <a href="https://github.com/Atlas3DSS/open-voice-bank">Atlas3DSS/open-voice-bank</a>.</p>
+  <div class="notice"><strong>Apache-2.0 AS-IS Notice:</strong> Open Voice Bank is free Apache-2.0 open-source software provided AS IS without warranty of any kind. It is not a medical device and makes no clinical, diagnostic, or therapeutic promises. All audio clips below were synthesized from open CC-BY Expresso single-speaker reference audio (<code>ex01</code>) on local GPU hardware.</div>
+
+  <div class="stats">
+    <div class="stat"><b>2.598 MB</b><span>Portable Full Voice Bank LoRA (.safetensors, 9 clips, 6.46s train)</span></div>
+    <div class="stat"><b>1.4409 -&gt; 0.7766</b><span>Dual-stream codebook-0 loss (sub-talker 1..15: 11.6999 -&gt; 10.1647)</span></div>
+    <div class="stat"><b>1.096 MB</b><span>Timbre-Lock Clean-Speech LoRA (code_predictor only, 2.16s train)</span></div>
+    <div class="stat"><b>0 Clipped Samples</b><span>Every Open Voice Bank output strictly &lt;= -3.5 dBTP with 90 ms natural decay tail</span></div>
+  </div>
+
+  <h2>1. Simulated Clipped/Choppy Baseline vs Open Voice Bank Unclipped Output</h2>
+  <p>Direct side-by-side comparison showing why clipped word-stitched audio sounds jarring versus full-sentence <code>non_streaming_mode=True</code> synthesis mastered below -3.5 dBTP with a natural phrase decay tail.</p>
+  <div class="clip"><h4>Baseline (Simulated Clipped Word-Stitched Audio)</h4><p class="txt">Good morning! Could I please have a warm cup of coffee when you get a chance?</p><p class="meta"><span class="bad">158 clipped samples (simulated baseline)</span> | Peak: 0.0 dBFS | RMS: -12.99 dBFS | Dur: 4.523s | Speaker cos vs clean voice: 0.9642 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/01_simulated_clipped_word_stitch.mp3"></audio></div>
+<div class="clip"><h4>Open Voice Bank: Unclipped Full Sentence (Saved .safetensors LoRA)</h4><p class="txt">Good morning! Could I please have a warm cup of coffee when you get a chance?</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -6.26 dBFS | RMS: -21.27 dBFS | Dur: 5.635s | Speaker cos vs clean voice: 0.9796 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/02_ovb_unclipped_full_sentence.mp3"></audio></div>
+
+  <h2>2. Expressive Delivery Sliders Locked to the Saved Voice (SO(2048), R^T R = I)</h2>
+  <p>The exact same sentence rendered from the saved portable Voice Bank across seven continuous delivery styles without changing the person's underlying vocal norm.</p>
+  <div class="clip"><h4>Neutral (Baseline Saved Voice)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -3.94 dBFS | RMS: -20.93 dBFS | Dur: 4.355s | Speaker cos vs clean voice: 0.9771 | ASR WER: 0.1429</p><audio controls preload="none" src="mp3/emo_01_neutral.mp3"></audio></div>
+<div class="clip"><h4>Warm Delivery (SO(2048) Tangent Shift)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -5.57 dBFS | RMS: -20.08 dBFS | Dur: 3.73s | Speaker cos vs clean voice: 0.9703 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/emo_02_warm.mp3"></audio></div>
+<div class="clip"><h4>Happy Delivery (SO(2048) Tangent Shift)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -5.9 dBFS | RMS: -19.94 dBFS | Dur: 3.475s | Speaker cos vs clean voice: 0.9702 | ASR WER: 0.1429</p><audio controls preload="none" src="mp3/emo_03_happy.mp3"></audio></div>
+<div class="clip"><h4>Laughing Delivery (SO(2048) Tangent Shift)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -4.67 dBFS | RMS: -20.66 dBFS | Dur: 3.745s | Speaker cos vs clean voice: 0.9736 | ASR WER: 0.1429</p><audio controls preload="none" src="mp3/emo_04_laughing.mp3"></audio></div>
+<div class="clip"><h4>Sad / Soft Delivery (SO(2048) Tangent Shift)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -3.84 dBFS | RMS: -20.84 dBFS | Dur: 4.01s | Speaker cos vs clean voice: 0.9739 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/emo_05_sad.mp3"></audio></div>
+<div class="clip"><h4>Whispered Delivery (SO(2048) Tangent Shift)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -3.83 dBFS | RMS: -19.93 dBFS | Dur: 3.795s | Speaker cos vs clean voice: 0.9527 | ASR WER: 0.1429</p><audio controls preload="none" src="mp3/emo_06_whisper.mp3"></audio></div>
+<div class="clip"><h4>Clear / Enunciated Delivery (Slow Clear Cadence)</h4><p class="txt">I am really glad we finally got to sit down and talk together today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -4.77 dBFS | RMS: -20.73 dBFS | Dur: 4.79s | Speaker cos vs clean voice: 0.9784 | ASR WER: 0.1429</p><audio controls preload="none" src="mp3/emo_07_clear.mp3"></audio></div>
+
+  <h2>3. Fix Words in Code Without Retraining (Pronunciation Overrides)</h2>
+  <p>Changing hard names and abbreviations via plain JSON (<code>pronunciation_overrides.json</code>) immediately updates spoken output without touching model weights.</p>
+  <div class="clip"><h4>Before Pronunciation Override (Raw Spelling)</h4><p class="txt">Dr. Nguyen uses AAC and likes worcestershire sauce.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -4.74 dBFS | RMS: -20.45 dBFS | Dur: 5.435s | Speaker cos vs clean voice: 0.9786</p><audio controls preload="none" src="mp3/pron_01_before.mp3"></audio></div>
+<div class="clip"><h4>After In-Code Override (Dr. Win uses A. A. C. and likes wuss-ter-sher sauce.)</h4><p class="txt">Dr. Nguyen uses AAC and likes worcestershire sauce.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -4.08 dBFS | RMS: -20.34 dBFS | Dur: 5.255s | Speaker cos vs clean voice: 0.9804</p><audio controls preload="none" src="mp3/pron_02_after.mp3"></audio></div>
+
+  <h2>4. Synthetic Stress Test: Timbre-Lock Clean-Speech Mode on Heavily Clipped Input</h2>
+  <p><em>Synthetic engineering stress test (not a clinical evaluation).</em> Training clips were deliberately hard-clipped (2.8x overdrive) and given choppy dropouts. <code>timbre_lock_clean_speech</code> freezes the fluent talker backbone and trains only the trimmed speaker anchor plus residual timbre codebooks (1 to 15), outputting unclipped, fluent speech while preserving speaker timbre.</p>
+  <div class="clip"><h4>Synthetic Stress-Test Input (2.8x Hard Clipped + Choppy Dropouts)</h4><p class="txt">Why are you beating up my jukebox?</p><p class="meta"><span class="bad">3663 clipped samples (simulated baseline)</span> | Peak: 0.07 dBFS | RMS: -7.66 dBFS | Dur: 2.22s | Speaker cos vs clean voice: 0.9417 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/rescue_01_degraded_input.mp3"></audio></div>
+<div class="clip"><h4>Timbre-Lock Clean-Speech Output (Frozen Fluent Talker + Residual Timbre LoRA)</h4><p class="txt">This voice bank was trained from heavily clipped input while keeping speech timing fluent and unclipped.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -6.27 dBFS | RMS: -21.25 dBFS | Dur: 7.235s | Speaker cos vs clean voice: 0.9773 | ASR WER: 0.0</p><audio controls preload="none" src="mp3/rescue_02_timbre_lock_output.mp3"></audio></div>
+
+  <h2>5. Batch AAC Phrase-Bank Export (ovb export-board)</h2>
+  <p>All 8 everyday phrases from <code>examples/sample_aac_board.csv</code> rendered into ready-to-import unclipped WAV and MP3 files.</p>
+  <div class="clip"><h4>[greetings] greeting_morning (happy)</h4><p class="txt">Good morning! I am glad to see you today.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -6.12 dBFS | RMS: -20.47 dBFS | Dur: 3.235s</p><audio controls preload="none" src="board_export/mp3/greeting_morning.mp3"></audio></div>
+<div class="clip"><h4>[everyday] coffee_please (warm)</h4><p class="txt">Could I please have a warm cup of coffee when you get a chance?</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -3.91 dBFS | RMS: -20.63 dBFS | Dur: 3.955s</p><audio controls preload="none" src="board_export/mp3/coffee_please.mp3"></audio></div>
+<div class="clip"><h4>[social] laugh_joke (laughing)</h4><p class="txt">Haha, that actually made my whole day, tell me that story again!</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -6.24 dBFS | RMS: -21.76 dBFS | Dur: 5.94s</p><audio controls preload="none" src="board_export/mp3/laugh_joke.mp3"></audio></div>
+<div class="clip"><h4>[clarification] slow_clarify (clear)</h4><p class="txt">Hold on one second, let me explain what I mean clearly.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -5.24 dBFS | RMS: -20.24 dBFS | Dur: 4.595s</p><audio controls preload="none" src="board_export/mp3/slow_clarify.mp3"></audio></div>
+<div class="clip"><h4>[comfort] quiet_whisper (whisper)</h4><p class="txt">Hey, could we turn the lights down a little bit? It is bright in here.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -3.84 dBFS | RMS: -21.44 dBFS | Dur: 5.94s</p><audio controls preload="none" src="board_export/mp3/quiet_whisper.mp3"></audio></div>
+<div class="clip"><h4>[social] thank_you (warm)</h4><p class="txt">Thank you so much for being patient with me, I really appreciate it.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -5.99 dBFS | RMS: -20.69 dBFS | Dur: 4.035s</p><audio controls preload="none" src="board_export/mp3/thank_you.mp3"></audio></div>
+<div class="clip"><h4>[feelings] sad_tired (sad)</h4><p class="txt">I am feeling a little tired right now, could we take a short break?</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -6.27 dBFS | RMS: -21.49 dBFS | Dur: 4.835s</p><audio controls preload="none" src="board_export/mp3/sad_tired.mp3"></audio></div>
+<div class="clip"><h4>[urgent] need_help (clear)</h4><p class="txt">Excuse me, I need a quick hand with this right now, please.</p><p class="meta"><span class="ok">0 clipped samples (hard_clip_free)</span> | Peak: -4.07 dBFS | RMS: -21.82 dBFS | Dur: 4.535s</p><audio controls preload="none" src="board_export/mp3/need_help.mp3"></audio></div>
+</div>
+</body>
+</html>
