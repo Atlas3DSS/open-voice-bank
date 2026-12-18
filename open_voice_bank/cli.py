@@ -70,6 +70,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_board.add_argument("--rules", default=None)
     p_board.add_argument("--hf-cache", default=None)
 
+    p_obz = sub.add_parser("export-obz", help="Package an exported board into Open Board Format (.obz) with embedded audio")
+    p_obz.add_argument("--board-manifest", required=True, help="Path to board_manifest.json from export-board")
+    p_obz.add_argument("--out", required=True, help="Output .obz file path")
+    p_obz.add_argument("--name", default="Open Voice Bank Board")
+    p_obz.add_argument("--columns", type=int, default=4)
+
+    p_book = sub.add_parser("narrate", help="Render an audiobook/narration text script with [emotion] tags into one mastered chapter")
+    p_book.add_argument("--bank", required=True)
+    p_book.add_argument("--script", required=True, help="Path to plain-text chapter script")
+    p_book.add_argument("--out", required=True, help="Output chapter .wav path (also writes .mp3 if ffmpeg present)")
+    p_book.add_argument("--emotion-profiles", default=None)
+    p_book.add_argument("--rules", default=None)
+    p_book.add_argument("--hf-cache", default=None)
+
     p_serve = sub.add_parser("serve", help="Start local offline Web Studio + OpenAI-compatible /v1/audio/speech")
     p_serve.add_argument("--bank", required=True)
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -159,6 +173,38 @@ def main(argv: Optional[list[str]] = None) -> int:
             out_dir=pathlib.Path(args.out_dir),
         )
         print(json.dumps(bm, indent=2))
+        return 0
+
+    if args.cmd == "export-obz":
+        from .interop import export_obz_package
+
+        res = export_obz_package(
+            board_manifest_path=pathlib.Path(args.board_manifest),
+            out_obz_path=pathlib.Path(args.out),
+            board_name=args.name,
+            columns=args.columns,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.cmd == "narrate":
+        from .audiobook import render_audiobook_chapter
+        from .synthesizer import OpenVoiceSynthesizer
+
+        syn = OpenVoiceSynthesizer(
+            bank_dir=pathlib.Path(args.bank),
+            cache_dir=args.hf_cache,
+            emotion_profiles_path=pathlib.Path(args.emotion_profiles) if args.emotion_profiles else None,
+            pronunciation_rules_path=pathlib.Path(args.rules) if args.rules else None,
+        )
+        script_text = pathlib.Path(args.script).read_text(encoding="utf-8")
+        _, info = render_audiobook_chapter(
+            script_text=script_text,
+            synth_fn=lambda t, e, s, c, seed: syn.synthesize(text=t, emotion=e, emotion_strength=s, cadence=c, seed=seed),
+            out_wav_path=pathlib.Path(args.out),
+            make_mp3=True,
+        )
+        print(json.dumps(info, indent=2))
         return 0
 
     if args.cmd == "serve":

@@ -32,6 +32,8 @@ from open_voice_bank.manifold_math import (
     orthogonal_lora_subspace_pullback,
     robust_spherical_barycenter,
 )
+from open_voice_bank.audiobook import parse_narration_script, render_audiobook_chapter
+from open_voice_bank.interop import export_obz_package, parse_ssml
 from open_voice_bank.pronunciation import apply_pronunciation_rules, load_pronunciation_rules
 from open_voice_bank.server import create_server
 
@@ -159,7 +161,7 @@ class TestOpenVoiceBank(unittest.TestCase):
 
             req = urllib.request.Request(
                 f"http://127.0.0.1:{port}/v1/audio/speech",
-                data=json.dumps({"input": "Good morning"}).encode("utf-8"),
+                data=json.dumps({"input": "<speak><prosody rate='slow'>Good morning</prosody></speak>", "ssml": True}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -167,10 +169,54 @@ class TestOpenVoiceBank(unittest.TestCase):
                 wav_bytes = r.read()
                 self.assertTrue(wav_bytes.startswith(b"RIFF"))
                 self.assertEqual(r.headers.get("Content-Type"), "audio/wav")
+
+            # Verify 3-tab Studio endpoints (/api/tiles, /api/audiobook)
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/tiles", timeout=5) as r:
+                tiles = json.loads(r.read().decode("utf-8"))
+                self.assertGreaterEqual(len(tiles), 5)
+
+            req_b = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/audiobook",
+                data=json.dumps({"script": "[warm] Chapter One.\n\n[whisper] Hello quietly.\n---\n[sad] The end."}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_b, timeout=5) as r:
+                bdata = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(bdata["chapter_meta"]["n_segments"], 3)
+                self.assertTrue(bdata["chapter_meta"]["audio_qa"]["hard_clip_free"])
         finally:
             srv.shutdown()
             srv.server_close()
             th.join(timeout=2)
+
+    def test_audiobook_parser_ssml_and_obz_export(self) -> None:
+        segs = parse_narration_script("[warm] First line.\n\n[whisper] Second line.\n---\n[clear] Third line.")
+        self.assertEqual([s["emotion"] for s in segs], ["warm", "whisper", "clear"])
+        self.assertEqual(segs[1]["pause_after_ms"], 950)
+        self.assertEqual(segs[2]["cadence"], "slow_clear")
+
+        ssml = parse_ssml("<speak><prosody rate='slow'>Hello <break time='300ms'/> world</prosody></speak>")
+        self.assertEqual(ssml["cadence"], "slow_clear")
+        self.assertIn("Hello", ssml["text"])
+        self.assertIn("world", ssml["text"])
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            w = np.zeros(int(0.2 * SAMPLE_RATE_HZ), dtype=np.float32)
+            write_pcm16_wav(tdir / "wav" / "p1.wav", w, SAMPLE_RATE_HZ)
+            bm = {"phrases": [{"id": "p1", "category": "greetings", "text": "Hello", "spoken_text": "Hello.", "wav": "wav/p1.wav", "mp3": None}]}
+            (tdir / "board_manifest.json").write_text(json.dumps(bm), encoding="utf-8")
+            obz_p = tdir / "board.obz"
+            res = export_obz_package(tdir / "board_manifest.json", obz_p)
+            self.assertEqual(res["n_buttons"], 1)
+            self.assertEqual(res["n_embedded_sounds"], 1)
+            import zipfile
+            with zipfile.ZipFile(obz_p, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("manifest.json", names)
+                self.assertIn("boards/main.obf", names)
+                self.assertIn("sounds/p1.wav", names)
 
 
 if __name__ == "__main__":

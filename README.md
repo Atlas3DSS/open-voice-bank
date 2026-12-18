@@ -42,12 +42,26 @@ ovb speak --bank ./my_voice_bank --rules examples/pronunciation_overrides.json \
   --text "Good morning! Could I please have a warm cup of coffee?" \
   --out greeting.wav
 
-# 4. Batch-export an entire CSV phrase board into unclipped WAV/MP3 files
+# 4. Batch-export an entire CSV phrase board into unclipped WAV/MP3 files + Open Board Format (.obz)
 ovb export-board --bank ./my_voice_bank --csv examples/sample_aac_board.csv --out-dir ./my_board_audio
+ovb export-obz --board-manifest ./my_board_audio/board_manifest.json --out ./my_board.obz
 
-# 5. Launch the offline local Web Studio + OpenAI-compatible /v1/audio/speech server
+# 5. Narrate a full audiobook chapter with inline [warm]/[whisper]/[laughing]/[sad] tags
+ovb narrate --bank ./my_voice_bank --script chapter1.txt --out chapter1_mastered.wav
+
+# 6. Launch the zero-terminal 3-Tab Web Studio (Tap-to-Speak Board, Save My Voice Mic Recorder, Audiobook Studio) + /v1/audio/speech
 ovb serve --bank ./my_voice_bank --port 8788
 ```
+
+## Zero-Terminal Launchers & Maximum Open Interop
+
+* **Desktop 1-Click Launchers:** `launchers/start_windows.bat` (Windows) and `launchers/start_mac_linux.sh` (macOS / Linux) start the 3-tab browser studio (Tap-to-Speak Tiles + Guided Mic Recorder + Audiobook Chapter Studio).
+* **Free GPU Cloud Notebook (No Local GPU Needed):** `notebooks/Open_Voice_Bank_1Click_Colab.ipynb` trains a portable ~2.6 MB `.safetensors` voice bank and exports a `.obz` board on a free T4 GPU.
+* **Zero-Compromise Open AAC Interop (`bridges/INTEROP.md`):**
+  * **Open Board Format (`.obz`):** Verified offline export (`ovb export-obz`) with embedded unclipped audio for Cboard, CoughDrop, AsTeRICS Grid, and OBF-compatible AAC apps.
+  * **Android / NovaChat (`Synthesizer -> Android`):** Starter Apache-2.0 Kotlin `TextToSpeechService` template (`bridges/android_tts_service/OpenVoiceBankTtsService.kt`).
+  * **iOS / TouchChat / LAMP / Proloquo2Go (`Settings > Speech > Voice`):** Starter Apache-2.0 Swift `AVSpeechSynthesisProviderAudioUnit` template (`bridges/ios_avspeech_provider/OpenVoiceBankAudioUnit.swift`, iOS 16+ system-wide speech hook).
+  * **Local HTTP + SSML API:** `POST /v1/audio/speech` accepts both plain text and SSML (`<prosody rate="slow">`, `<break/>`, `<emphasis>`).
 
 ## Live Verified Audio Proof
 
