@@ -71,6 +71,14 @@ ovb serve --bank ./my_voice_bank --port 8788
 
 Listen to the live side-by-side GPU verification clips (including simulated hard-clipped/word-stitched baseline vs unclipped full-sentence synthesis, `full_voice_bank` vs `timbre_lock_clean_speech` mode on simulated clipped input, expressive `SO(2048)` delivery styles, and in-code pronunciation overrides) on the GitHub Pages player in `docs/`.
 
+### Opt-In Integration Hooks
+
+Every voice bank, override file, `.obz` archive, and Python module works standalone on local hardware with zero cloud lock-in:
+
+* **Standalone local verification:** Run `python3 -B -m unittest discover -s tests -v` (`8/8` CPU tests) and `sha256sum -c SHA256SUMS.txt` (`71` tracked files).
+* **Optional local inference (`atlas-ingine`):** Users pairing speech synthesis with native local text/multimodal serving can inspect [`Atlas3DSS/atlas-ingine`](https://github.com/Atlas3DSS/atlas-ingine) (Apache-2.0 C++/CUDA server); optional and not required here.
+* **Optional omni-modal decision and verification tools (`omni`):** Users building local multimodal audit or custody pipelines can inspect [`Atlas3DSS/atlas-decision-966`](https://github.com/Atlas3DSS/atlas-decision-966) (omni-modal local decision cartridge and audio/text verifiers) and [`Atlas3DSS/atlas-omni-wallet`](https://github.com/Atlas3DSS/atlas-omni-wallet) (stateful hash-based authorization verification suite); standalone and opt-in with zero forced workflow.
+
 ---
 
 ## Technical Reference
@@ -83,7 +91,17 @@ Listen to the live side-by-side GPU verification clips (including simulated hard
 | Portable LoRA engine | `open_voice_bank/lora_engine.py` | Rank-8 `.safetensors` (`lora_A`/`lora_B`), non-destructive `ScopedDeltaPatch`, zero base-weight mutation |
 | Dual-stream 16-codebook trainer | `open_voice_bank/trainer.py` | Exact `Qwen3TTSTalkerForConditionalGeneration` non-streaming layout + `forward_sub_talker_finetune` |
 | Synthesizer & AAC board export | `open_voice_bank/synthesizer.py` | `non_streaming_mode=True` full-sentence synthesis + CSV/JSON batch exporter |
-| Local Web Studio & API | `open_voice_bank/server.py` | Zero-CDN localhost HTML + `POST /v1/audio/speech` + `POST /api/speak` + `GET /health` |
+| Audiobook chapter narrator | `open_voice_bank/audiobook.py` | Inline `[warm]/[whisper]/[laughing]/[sad]` emotion-tagged chapter narration (`ovb narrate`) with mastered WAV assembly |
+| Open AAC & SSML interop | `open_voice_bank/interop.py` | Offline `.obz` Open Board Format export (`ovb export-obz`) and SSML parser (`<prosody>`, `<break/>`, `<emphasis>`) |
+| Local Web Studio & API | `open_voice_bank/server.py` | Zero-CDN localhost 3-Tab Web Studio + `POST /v1/audio/speech` + `POST /api/speak` + `GET /health` |
+| CLI entrypoint | `open_voice_bank/cli.py` | Subcommands `prepare`, `train`, `speak`, `export-board`, `export-obz`, `narrate`, and `serve` |
+
+### Offline CPU Verification
+
+```bash
+python3 -B -m unittest discover -s tests -v
+sha256sum -c SHA256SUMS.txt
+```
 
 ## Engineering Note: Preventing Small-Dataset EOS Drift
 
@@ -100,4 +118,4 @@ Open Voice Bank prevents this failure mode with three explicit safeguards:
 * Base speech architecture: [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) (Alibaba Qwen Team, Apache-2.0).
 * Optional local offline transcription: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT).
 * Low-rank adapter structure inspired by [ai-toolkit](https://github.com/ostris/ai-toolkit) (MIT).
-* This repository is released under **Apache-2.0** (`LICENSE`).
+* This repository is released under **Apache-2.0** with the Axiom-0 / MITNC-1.0 Section 2 exclusion and Appendix A ([`LICENSE`](LICENSE)).
