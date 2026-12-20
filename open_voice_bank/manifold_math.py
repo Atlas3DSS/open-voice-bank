@@ -1,16 +1,19 @@
 """Exact SO(d) hypersphere geometry and QR-Stiefel orthogonal LoRA pullback.
 
 Provides norm-preserving, drift-free math for:
-  1. Multi-clip robust speaker identity anchoring (trimmed Karcher spherical barycenter)
-     so a few fatigued or noisy clips cannot pull a user's saved voice anchor off center.
-  2. Exact SO(d) geodesic rotation between a user's saved vocal identity and an
-     expressive delivery / cadence direction while guaranteeing R^T R = I (zero norm
-     blowup, reversible exact inverse).
-  3. Orthogonal artifact-direction projection on the hypersphere: remove an unwanted
-     distortion axis while locking the remaining vocal identity components.
-  4. QR-Stiefel orthogonal subspace pullback for composing two saved LoRAs (for example,
-     personal voice timbre + regional dialect LoRA) with zero subspace crosstalk.
+  1. Multi-clip robust speaker identity anchoring (trimmed Karcher spherical
+     barycenter) so fatigued or noisy clips cannot pull a saved voice anchor
+     off center.
+  2. Exact SO(d) geodesic rotation between a saved vocal identity and an
+     expressive delivery / cadence direction while guaranteeing R^T R = I
+     (zero norm blowup, reversible exact inverse).
+  3. Orthogonal artifact-direction projection on the hypersphere: remove an
+     unwanted distortion axis while locking remaining vocal identity.
+  4. QR-Stiefel orthogonal subspace pullback for composing two saved LoRAs
+     (for example, personal voice timbre plus regional dialect) with zero
+     row-space crosstalk.
 """
+
 from __future__ import annotations
 
 import math
@@ -20,6 +23,17 @@ import numpy as np
 
 
 def unit_vec(v: np.ndarray) -> np.ndarray:
+    """Return a float64 unit-norm 1D copy of vector v.
+
+    Args:
+        v: Input array of any shape containing a non-zero vector.
+
+    Returns:
+        1D float64 array normalized to unit Euclidean norm.
+
+    Raises:
+        ValueError: If the Euclidean norm of v is below 1e-12.
+    """
     x = np.asarray(v, dtype=np.float64).reshape(-1)
     n = float(np.linalg.norm(x))
     if n < 1e-12:
@@ -28,6 +42,18 @@ def unit_vec(v: np.ndarray) -> np.ndarray:
 
 
 def geodesic_angle_deg(a: np.ndarray, b: np.ndarray) -> float:
+    """Compute the great-circle geodesic angle in degrees between a and b.
+
+    Args:
+        a: First non-zero vector.
+        b: Second non-zero vector of matching dimension.
+
+    Returns:
+        Angle in degrees in the closed interval [0.0, 180.0].
+
+    Raises:
+        ValueError: If either vector is near zero.
+    """
     ua = unit_vec(a)
     ub = unit_vec(b)
     c = float(np.clip(np.dot(ua, ub), -1.0, 1.0))
@@ -39,10 +65,24 @@ def apply_so_d_geodesic(
     target_vec: np.ndarray,
     alpha: float = 1.0,
 ) -> Tuple[np.ndarray, Dict[str, float]]:
-    """Rotate base_vec toward target_vec along the exact SO(d) great-circle geodesic.
+    """Rotate base_vec toward target_vec along the exact SO(d) geodesic.
 
-    Preserves ||base_vec||_2 identically (orthogonal 2D Givens rotation inside the
-    span{u, v} plane, identity on the orthogonal complement).
+    Preserves ||base_vec||_2 identically using an orthogonal 2D Givens
+    rotation inside span{u, v} and the identity on its orthogonal complement.
+
+    Args:
+        base_vec: Starting speaker embedding vector.
+        target_vec: Destination direction vector of the same shape.
+        alpha: Fraction of the geodesic angle to rotate (1.0 aligns with
+            target_vec while preserving ||base_vec||_2).
+
+    Returns:
+        Tuple of (rotated_float32_vector, diagnostics) with theta_deg,
+        applied_deg, norm_err, and orthogonality_err.
+
+    Raises:
+        ValueError: If base_vec and target_vec shapes differ or target_vec is
+            near zero.
     """
     b = np.asarray(base_vec, dtype=np.float64).reshape(-1)
     t = np.asarray(target_vec, dtype=np.float64).reshape(-1)
@@ -73,11 +113,14 @@ def apply_so_d_geodesic(
     phi = float(alpha) * theta
     rotated_unit = math.cos(phi) * u + math.sin(phi) * e2
     out = (rotated_unit * norm_b).astype(np.float32)
-    # Verify orthogonality inside 2D Givens plane: ||R^T R - I||_F
+    # Verify orthogonality inside the 2D Givens plane: ||R^T R - I||_F.
     c, s = math.cos(phi), math.sin(phi)
-    R2 = np.array([[c, -s], [s, c]], dtype=np.float64)
-    orth_err = float(np.linalg.norm(R2.T @ R2 - np.eye(2), ord="fro"))
-    norm_err = abs(float(np.linalg.norm(out.astype(np.float64))) - norm_b) / max(norm_b, 1e-12)
+    rot_2d = np.array([[c, -s], [s, c]], dtype=np.float64)
+    orth_err = float(
+        np.linalg.norm(rot_2d.T @ rot_2d - np.eye(2), ord="fro")
+    )
+    out_norm = float(np.linalg.norm(out.astype(np.float64)))
+    norm_err = abs(out_norm - norm_b) / max(norm_b, 1e-12)
     return out, {
         "theta_deg": round(math.degrees(theta), 4),
         "applied_deg": round(math.degrees(phi), 4),
@@ -92,11 +135,25 @@ def apply_tangent_prosody_shift(
     style_ref: np.ndarray,
     strength: float = 0.5,
 ) -> Tuple[np.ndarray, Dict[str, float]]:
-    """Parallel-transport an emotion/cadence delta (style_ref - neutral_ref) onto ANY user's voice.
+    """Parallel-transport a style delta onto any speaker embedding on S^{d-1}.
 
-    Because the tangent delta is projected strictly orthogonal to speaker_vec and applied
-    via the exact exponential map on S^{d-1}, the user's vocal norm is invariant and
-    identity drift stays bounded even at expressive strengths.
+    Projects the tangent delta strictly orthogonal to speaker_vec and applies
+    the exponential map on the hypersphere so vocal norm is invariant and
+    identity drift stays bounded (rotation clamped to +/-42 deg).
+
+    Args:
+        speaker_vec: Target user's saved speaker embedding.
+        neutral_ref: Calibrated neutral reference embedding.
+        style_ref: Calibrated expressive style reference embedding.
+        strength: Scalar multiplier for the geodesic angle between neutral_ref
+            and style_ref.
+
+    Returns:
+        Tuple of (shifted_float32_vector, diagnostics) containing angle_deg,
+        norm_err, and tangent_dot_spk when a shift is applied.
+
+    Raises:
+        ValueError: If neutral_ref or style_ref is near zero.
     """
     spk = np.asarray(speaker_vec, dtype=np.float64).reshape(-1)
     norm_spk = float(np.linalg.norm(spk))
@@ -104,7 +161,7 @@ def apply_tangent_prosody_shift(
     u_neu = unit_vec(neutral_ref)
     u_sty = unit_vec(style_ref)
 
-    # Logarithmic map of style relative to neutral on S^{d-1}
+    # Logarithmic map of style relative to neutral on S^{d-1}.
     c0 = float(np.clip(np.dot(u_neu, u_sty), -1.0, 1.0))
     theta0 = float(math.acos(c0))
     if theta0 < 1e-8 or abs(strength) < 1e-12:
@@ -112,22 +169,24 @@ def apply_tangent_prosody_shift(
     raw_dir = u_sty - c0 * u_neu
     raw_dir = raw_dir / max(float(np.linalg.norm(raw_dir)), 1e-12)
 
-    # Project direction onto tangent space T_{u_spk} S^{d-1} (strictly orthogonal to user identity!)
+    # Project direction onto tangent space T_{u_spk} S^{d-1}.
     tang = raw_dir - float(np.dot(raw_dir, u_spk)) * u_spk
     tang_norm = float(np.linalg.norm(tang))
     if tang_norm < 1e-8:
         return spk.astype(np.float32), {"angle_deg": 0.0, "norm_err": 0.0}
     e_t = tang / tang_norm
     phi = float(strength) * theta0
-    # Cap rotation angle to <= 42 deg so identity cannot flip on extreme sliders
+    # Cap rotation angle to <= 42 deg so identity cannot flip on sliders.
     phi = max(-math.radians(42.0), min(math.radians(42.0), phi))
     u_new = math.cos(phi) * u_spk + math.sin(phi) * e_t
     out = (u_new * norm_spk).astype(np.float32)
-    norm_err = abs(float(np.linalg.norm(out.astype(np.float64))) - norm_spk) / max(norm_spk, 1e-12)
+    out_norm = float(np.linalg.norm(out.astype(np.float64)))
+    norm_err = abs(out_norm - norm_spk) / max(norm_spk, 1e-12)
+    tang_dot = abs(float(np.dot(e_t, u_spk)))
     return out, {
         "angle_deg": round(math.degrees(phi), 4),
         "norm_err": float(f"{norm_err:.3e}"),
-        "tangent_dot_spk": float(f"{abs(float(np.dot(e_t, u_spk))):.3e}"),
+        "tangent_dot_spk": float(f"{tang_dot:.3e}"),
     }
 
 
@@ -136,10 +195,24 @@ def robust_spherical_barycenter(
     trim_fraction: float = 0.15,
     max_iters: int = 30,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Compute an outlier-trimmed Karcher spherical mean across a user's voice clips.
+    """Compute an outlier-trimmed Karcher spherical mean across voice clips.
 
-    Preserves the mean Euclidean radius while rejecting outlier clips (coughing,
-    severe background noise, mic drop) before finalizing the voice anchor.
+    Preserves the mean Euclidean radius of kept clips while rejecting angular
+    outlier clips (coughing, background noise, mic drops) before finalizing
+    the voice anchor.
+
+    Args:
+        vectors: Non-empty sequence of speaker embedding arrays.
+        trim_fraction: Fraction of farthest angular outliers to drop when at
+            least five vectors are provided (clamped to [0.0, 0.4]).
+        max_iters: Maximum Riemannian gradient descent iterations.
+
+    Returns:
+        Tuple of (anchor_float32_vector, diagnostics) with n_input, n_kept,
+        trimmed_indices, mean_spread_deg, and max_kept_deg.
+
+    Raises:
+        ValueError: If vectors is empty.
     """
     if not vectors:
         raise ValueError("At least one speaker vector is required.")
@@ -155,6 +228,14 @@ def robust_spherical_barycenter(
         }
 
     def _karcher(u_list: List[np.ndarray]) -> np.ndarray:
+        """Compute the intrinsic Karcher mean on the unit hypersphere.
+
+        Args:
+            u_list: Non-empty list of unit-norm float64 vectors.
+
+        Returns:
+            Unit-norm float64 Karcher barycenter vector.
+        """
         mu = unit_vec(np.mean(np.stack(u_list, axis=0), axis=0))
         for _ in range(max_iters):
             tang_sum = np.zeros_like(mu)
@@ -176,10 +257,13 @@ def robust_spherical_barycenter(
 
     mu0 = _karcher(units)
     angles = [geodesic_angle_deg(mu0, u) for u in units]
-    n_trim = int(math.floor(len(units) * max(0.0, min(0.4, trim_fraction)))) if len(units) >= 5 else 0
+    clamped_trim = max(0.0, min(0.4, trim_fraction))
+    n_trim = (
+        int(math.floor(len(units) * clamped_trim)) if len(units) >= 5 else 0
+    )
     order = sorted(range(len(units)), key=lambda i: angles[i])
     kept_idx = order[: len(units) - n_trim] if n_trim > 0 else order
-    trimmed_idx = sorted(order[len(units) - n_trim :]) if n_trim > 0 else []
+    trimmed_idx = sorted(order[len(units) - n_trim:]) if n_trim > 0 else []
 
     mu = _karcher([units[i] for i in kept_idx])
     mean_norm = float(np.mean([norms[i] for i in kept_idx]))
@@ -199,10 +283,19 @@ def project_out_artifact_direction(
     clean_vec: np.ndarray,
     strength: float = 0.5,
 ) -> Tuple[np.ndarray, Dict[str, float]]:
-    """Steer a speaker anchor orthogonally away from a calibrated acoustic distortion axis.
+    """Steer a speaker anchor orthogonally away from an acoustic artifact axis.
 
-    Moves along the geodesic opposite the (artifact - clean) tangent direction while
-    preserving exact L2 radius ||speaker_vec||_2.
+    Moves along the geodesic opposite the (artifact - clean) tangent direction
+    while preserving exact L2 radius ||speaker_vec||_2.
+
+    Args:
+        speaker_vec: Target speaker embedding vector.
+        artifact_vec: Reference embedding exhibiting the unwanted artifact.
+        clean_vec: Reference clean embedding for the opposite direction.
+        strength: Scalar geodesic shift strength.
+
+    Returns:
+        Tuple of (corrected_float32_vector, diagnostics).
     """
     return apply_tangent_prosody_shift(
         speaker_vec=speaker_vec,
@@ -216,27 +309,46 @@ def orthogonal_lora_subspace_pullback(
     delta_primary: np.ndarray,
     delta_secondary: np.ndarray,
 ) -> Tuple[np.ndarray, Dict[str, float]]:
-    """Project delta_secondary strictly orthogonal to the row space of delta_primary via QR-Stiefel.
+    """Project delta_secondary orthogonal to the row space of delta_primary.
 
-    Guarantees ||delta_primary @ delta_secondary_orth^T||_F == 0 to floating-point precision
-    so composing two LoRA banks (e.g., personal voice + regional accent) causes zero crosstalk.
+    Uses a thin SVD basis of delta_primary so that
+    ||delta_primary @ delta_secondary_orth^T||_F == 0 to floating-point
+    precision, preventing crosstalk when composing two LoRA banks.
+
+    Args:
+        delta_primary: Primary dense weight delta matrix [out_f, in_f].
+        delta_secondary: Secondary dense weight delta matrix [out_f, in_f].
+
+    Returns:
+        Tuple of (projected_secondary_float32, diagnostics) containing
+        primary_rank, subspace_leak_fro, and retained_energy_ratio.
+
+    Raises:
+        ValueError: If delta_primary and delta_secondary shapes do not match.
     """
-    A = np.asarray(delta_primary, dtype=np.float64)
-    B = np.asarray(delta_secondary, dtype=np.float64)
-    if A.shape != B.shape:
-        raise ValueError(f"Delta shape mismatch: {A.shape} vs {B.shape}")
-    # Orthonormal basis Q for the row space of A (using thin SVD for exact numerical rank)
-    _, s, vt = np.linalg.svd(A, full_matrices=False)
-    tol = max(A.shape) * np.finfo(np.float64).eps * (float(s[0]) if s.size else 0.0)
+    mat_a = np.asarray(delta_primary, dtype=np.float64)
+    mat_b = np.asarray(delta_secondary, dtype=np.float64)
+    if mat_a.shape != mat_b.shape:
+        raise ValueError(
+            f"Delta shape mismatch: {mat_a.shape} vs {mat_b.shape}"
+        )
+    # Orthonormal basis for the row space of mat_a via thin SVD.
+    _, s, vt = np.linalg.svd(mat_a, full_matrices=False)
+    s0 = float(s[0]) if s.size else 0.0
+    tol = max(mat_a.shape) * np.finfo(np.float64).eps * s0
     r = int(np.sum(s > tol))
     if r == 0:
-        return B.astype(np.float32), {"primary_rank": 0, "subspace_leak_fro": 0.0, "retained_energy_ratio": 1.0}
-    V = vt[:r, :]  # [r, in_f], V V^T = I_r
-    B_orth = B - (B @ V.T) @ V
-    leak = float(np.linalg.norm(A @ B_orth.T, ord="fro"))
-    b_norm = float(np.linalg.norm(B, ord="fro"))
-    retained = float(np.linalg.norm(B_orth, ord="fro")) / max(b_norm, 1e-12)
-    return B_orth.astype(np.float32), {
+        return mat_b.astype(np.float32), {
+            "primary_rank": 0,
+            "subspace_leak_fro": 0.0,
+            "retained_energy_ratio": 1.0,
+        }
+    basis_v = vt[:r, :]  # [r, in_f], V V^T = I_r
+    b_orth = mat_b - (mat_b @ basis_v.T) @ basis_v
+    leak = float(np.linalg.norm(mat_a @ b_orth.T, ord="fro"))
+    b_norm = float(np.linalg.norm(mat_b, ord="fro"))
+    retained = float(np.linalg.norm(b_orth, ord="fro")) / max(b_norm, 1e-12)
+    return b_orth.astype(np.float32), {
         "primary_rank": r,
         "subspace_leak_fro": float(f"{leak:.3e}"),
         "retained_energy_ratio": round(retained, 4),

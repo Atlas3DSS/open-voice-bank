@@ -1,15 +1,17 @@
-"""Pure-NumPy audio DSP, clip rescue VAD, and anti-clipping mastering utilities.
+"""Pure-NumPy audio DSP, clip rescue VAD, and anti-clipping mastering.
 
 Addresses three concrete causes of clipped or jarring TTS/AAC audio in code:
-  1. Hard peak clipping: replaced with smooth tanh soft-knee true-peak limiting
-     capped at -3.5 dBTP (linear ~0.6683) after target RMS loudness normalization.
+  1. Hard peak clipping: replaced with smooth tanh soft-knee true-peak
+     limiting capped at -3.5 dBTP (linear ~0.6683) after target RMS loudness
+     normalization.
   2. Abrupt word or sentence truncation: adds raised-cosine edge fades and a
-     gentle natural decay tail (60-120 ms) so final consonants and vowels never
-     snap shut abruptly.
-  3. Noisy or long personal recordings (voicemails, family videos): energy-based
+     gentle natural decay tail (60-120 ms) so final consonants and vowels
+     never snap shut abruptly.
+  3. Noisy or long personal recordings (voicemails, family videos): energy
      VAD slices clean 2.0-12.0 s training utterances and logs quality metrics
      (clipping fraction, SNR estimate, DC offset) transparently.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -28,6 +30,17 @@ DEFAULT_PEAK_CEILING_DBTP = -3.5
 
 
 def sha256_file(path: pathlib.Path) -> str:
+    """Compute the lowercase hexadecimal SHA-256 digest of a file.
+
+    Args:
+        path: Path to the file to hash.
+
+    Returns:
+        64-character hexadecimal SHA-256 digest string.
+
+    Raises:
+        OSError: If the file cannot be opened or read.
+    """
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -36,6 +49,11 @@ def sha256_file(path: pathlib.Path) -> str:
 
 
 def find_ffmpeg() -> Optional[str]:
+    """Locate an ffmpeg binary on PATH or standard Unix install locations.
+
+    Returns:
+        Path string to an existing ffmpeg executable, or None if unavailable.
+    """
     for cand in (
         shutil.which("ffmpeg"),
         str(pathlib.Path.home() / ".local" / "bin" / "ffmpeg"),
@@ -48,7 +66,18 @@ def find_ffmpeg() -> Optional[str]:
 
 
 def read_pcm16_wav(path: pathlib.Path) -> Tuple[np.ndarray, int]:
-    """Read mono or stereo PCM16 WAV into float32 mono [-1, 1]."""
+    """Read a mono or stereo 16-bit PCM WAV file into float32 mono [-1, 1].
+
+    Args:
+        path: Path to an existing PCM16 WAV file.
+
+    Returns:
+        Tuple of (mono_float32_waveform, sample_rate_hz).
+
+    Raises:
+        ValueError: If the WAV sample width is not 2 bytes (16-bit PCM).
+        wave.Error: If the file is not a valid RIFF WAV container.
+    """
     with wave.open(str(path), "rb") as wf:
         sr = wf.getframerate()
         ch = wf.getnchannels()
@@ -56,15 +85,31 @@ def read_pcm16_wav(path: pathlib.Path) -> Tuple[np.ndarray, int]:
         n = wf.getnframes()
         raw = wf.readframes(n)
     if sw != 2:
-        raise ValueError(f"Unsupported WAV sample width {sw} bytes in {path}; expected 16-bit PCM.")
+        raise ValueError(
+            f"Unsupported WAV sample width {sw} bytes in {path}; "
+            "expected 16-bit PCM."
+        )
     arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     if ch > 1:
         arr = arr.reshape(-1, ch).mean(axis=1)
     return arr, int(sr)
 
 
-def write_pcm16_wav(path: pathlib.Path, wav: np.ndarray, sr: int = SAMPLE_RATE_HZ) -> None:
-    """Write float32 mono waveform to 16-bit PCM WAV."""
+def write_pcm16_wav(
+    path: pathlib.Path,
+    wav: np.ndarray,
+    sr: int = SAMPLE_RATE_HZ,
+) -> None:
+    """Write a float32 mono waveform to a 16-bit PCM WAV file.
+
+    Non-finite samples are replaced with 0.0 and amplitudes are clipped to
+    [-1.0, 1.0] before 16-bit quantization. Parent directories are created.
+
+    Args:
+        path: Destination WAV file path.
+        wav: 1D audio array in floating-point range [-1.0, 1.0].
+        sr: Output sample rate in Hz.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     x = np.asarray(wav, dtype=np.float32).reshape(-1)
     x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
@@ -77,8 +122,21 @@ def write_pcm16_wav(path: pathlib.Path, wav: np.ndarray, sr: int = SAMPLE_RATE_H
         wf.writeframes(pcm.tobytes())
 
 
-def linear_resample(wav: np.ndarray, src_sr: int, dst_sr: int = SAMPLE_RATE_HZ) -> np.ndarray:
-    """Anti-aliased FFT resample when src_sr != dst_sr (pure NumPy)."""
+def linear_resample(
+    wav: np.ndarray,
+    src_sr: int,
+    dst_sr: int = SAMPLE_RATE_HZ,
+) -> np.ndarray:
+    """Resample a mono waveform using a pure-NumPy FFT frequency-domain method.
+
+    Args:
+        wav: Input mono waveform array.
+        src_sr: Source sample rate in Hz.
+        dst_sr: Target sample rate in Hz.
+
+    Returns:
+        Resampled float32 mono waveform array.
+    """
     x = np.asarray(wav, dtype=np.float32).reshape(-1)
     if src_sr == dst_sr or x.size == 0:
         return x.copy()
@@ -91,8 +149,23 @@ def linear_resample(wav: np.ndarray, src_sr: int, dst_sr: int = SAMPLE_RATE_HZ) 
     return y.astype(np.float32)
 
 
-def load_any_audio_24k(path: pathlib.Path, target_sr: int = SAMPLE_RATE_HZ) -> np.ndarray:
-    """Load WAV natively or decode MP3/M4A/FLAC/OGG/WEBM via ffmpeg to 24 kHz float32 mono."""
+def load_any_audio_24k(
+    path: pathlib.Path,
+    target_sr: int = SAMPLE_RATE_HZ,
+) -> np.ndarray:
+    """Load a WAV natively or decode any media file via ffmpeg to mono float32.
+
+    Args:
+        path: Path to a WAV, MP3, M4A, FLAC, OGG, WEBM, MP4, or MOV file.
+        target_sr: Output sample rate in Hz (default 24000).
+
+    Returns:
+        Mono float32 waveform normalized to [-1.0, 1.0].
+
+    Raises:
+        RuntimeError: If non-PCM16 decoding is required and ffmpeg is missing.
+        subprocess.CalledProcessError: If ffmpeg fails to decode the file.
+    """
     if path.suffix.lower() == ".wav":
         try:
             wav, sr = read_pcm16_wav(path)
@@ -101,7 +174,9 @@ def load_any_audio_24k(path: pathlib.Path, target_sr: int = SAMPLE_RATE_HZ) -> n
             pass
     ff = find_ffmpeg()
     if not ff:
-        raise RuntimeError(f"ffmpeg is required to decode non-PCM16 audio file: {path}")
+        raise RuntimeError(
+            f"ffmpeg is required to decode non-PCM16 audio file: {path}"
+        )
     cmd = [
         ff,
         "-nostdin",
@@ -120,11 +195,25 @@ def load_any_audio_24k(path: pathlib.Path, target_sr: int = SAMPLE_RATE_HZ) -> n
         "pipe:1",
     ]
     res = subprocess.run(cmd, check=True, capture_output=True)
-    return np.frombuffer(res.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    return (
+        np.frombuffer(res.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    )
 
 
-def analyze_audio_quality(wav: np.ndarray, sr: int = SAMPLE_RATE_HZ) -> Dict[str, Any]:
-    """Measure clipping fraction, peak dBFS, RMS dBFS, DC offset, and rough SNR."""
+def analyze_audio_quality(
+    wav: np.ndarray,
+    sr: int = SAMPLE_RATE_HZ,
+) -> Dict[str, Any]:
+    """Measure clipping fraction, peak dBFS, RMS dBFS, DC offset, and SNR.
+
+    Args:
+        wav: Mono waveform array.
+        sr: Sample rate in Hz.
+
+    Returns:
+        Dictionary containing duration_s, peak_linear, peak_dbfs, rms_dbfs,
+        clipped_samples, clipped_fraction, dc_offset, and estimated_snr_db.
+    """
     x = np.asarray(wav, dtype=np.float32).reshape(-1)
     if x.size == 0:
         return {
@@ -149,7 +238,9 @@ def analyze_audio_quality(wav: np.ndarray, sr: int = SAMPLE_RATE_HZ) -> Dict[str
         e = np.sqrt(np.mean(blocks * blocks, axis=1) + 1e-12)
         noise_floor = float(np.percentile(e, 15))
         speech_lvl = float(np.percentile(e, 90))
-        snr_db = float(20.0 * math.log10((speech_lvl + 1e-7) / (noise_floor + 1e-7)))
+        snr_db = float(
+            20.0 * math.log10((speech_lvl + 1e-7) / (noise_floor + 1e-7))
+        )
     else:
         snr_db = 0.0
     return {
@@ -174,30 +265,42 @@ def unclipped_master(
     tail_pad_ms: float = 90.0,
     lead_pad_ms: float = 25.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Eliminate hard clipping and harsh truncated endings while preserving natural timbre.
+    """Master a mono waveform to eliminate hard clipping and abrupt endings.
 
-    Steps:
-      1. Remove DC offset and trim excessive outer dead silence while preserving
-         a gentle 25 ms breath lead-in and 90 ms unclipped phrase decay tail.
-      2. Normalize active speech RMS to target_rms_dbfs (-19 dBFS ~ -18 LUFS).
-      3. Apply smooth tanh soft-knee peak limiting strictly below peak_ceiling_dbtp
-         (-3.5 dBTP) so zero samples EVER clip or distort on consumer speakers/tablets.
-      4. Apply raised-cosine edge fades to prevent DAC clicks at start/end.
+    Pipeline steps:
+      1. Remove DC offset and apply a 40 Hz first-order high-pass filter.
+      2. Trim excessive outer silence while preserving breath lead-in and tail.
+      3. Normalize active speech frames to target_rms_dbfs (-19 dBFS).
+      4. Apply a smooth tanh soft-knee peak limiter strictly below
+         peak_ceiling_dbtp (-3.5 dBTP).
+      5. Apply raised-cosine edge fades and silence lead/tail padding.
+
+    Args:
+        wav: Input mono waveform.
+        sr: Sample rate in Hz.
+        target_rms_dbfs: Active speech RMS loudness target in dBFS.
+        peak_ceiling_dbtp: Strict upper peak ceiling in dBTP.
+        fade_in_ms: Leading raised-cosine fade duration in milliseconds.
+        fade_out_ms: Trailing raised-cosine fade duration in milliseconds.
+        tail_pad_ms: Trailing zero-padding decay tail in milliseconds.
+        lead_pad_ms: Leading zero-padding breath buffer in milliseconds.
+
+    Returns:
+        Tuple of (mastered_float32_waveform, quality_metrics_dict) where
+        quality_metrics_dict includes ceiling_dbtp and hard_clip_free.
     """
     x = np.asarray(wav, dtype=np.float32).reshape(-1)
     x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
     if x.size == 0:
         return x, analyze_audio_quality(x, sr)
 
-    # 1. Remove DC offset and first-order 40 Hz rumble high-pass filter
+    # 1. Remove DC offset and apply 40 Hz 1-pole high-pass rumble filter.
     x = x - float(np.mean(x))
     rc = 1.0 / (2.0 * math.pi * 40.0)
     dt = 1.0 / float(sr)
     alpha = rc / (rc + dt)
     hp = np.empty_like(x)
     hp[0] = x[0]
-    # Vectorized exact IIR approximation for long arrays via mild diff smoothing if short
-    # Exact 1-pole loop in float64 for clean precision
     prev_y = float(x[0])
     prev_x = float(x[0])
     for i in range(1, x.size):
@@ -207,7 +310,7 @@ def unclipped_master(
         prev_x = xi
     x = hp
 
-    # 2. Trim only excessive outer dead air (> 180 ms) while preserving natural breath
+    # 2. Trim only excessive outer dead air while preserving natural breath.
     frame = max(1, int(0.015 * sr))
     n_frames = x.size // frame
     if n_frames >= 6:
@@ -223,12 +326,15 @@ def unclipped_master(
             end = min(x.size, (int(active[-1]) + 1) * frame + pad_tail)
             x = x[start:end]
 
-    # 3. Active-frame RMS normalization (ignores silence so pauses stay natural)
+    # 3. Active-frame RMS normalization so silence pauses stay natural.
     if x.size > frame * 2:
         blocks = x[: (x.size // frame) * frame].reshape(-1, frame)
         e = np.sqrt(np.mean(blocks * blocks, axis=1) + 1e-12)
         active_e = e[e >= float(np.max(e)) * 0.12]
-        active_rms = float(np.sqrt(np.mean(active_e * active_e))) if active_e.size else float(np.sqrt(np.mean(x * x)))
+        if active_e.size:
+            active_rms = float(np.sqrt(np.mean(active_e * active_e)))
+        else:
+            active_rms = float(np.sqrt(np.mean(x * x)))
     else:
         active_rms = float(np.sqrt(np.mean(x * x)))
     target_rms = 10.0 ** (target_rms_dbfs / 20.0)
@@ -236,7 +342,7 @@ def unclipped_master(
         gain = min(12.0, target_rms / active_rms)
         x = x * gain
 
-    # 4. Smooth soft-knee tanh limiter strictly below ceiling (-3.5 dBTP)
+    # 4. Smooth soft-knee tanh limiter strictly below ceiling (-3.5 dBTP).
     ceiling = 10.0 ** (peak_ceiling_dbtp / 20.0)
     knee = ceiling * 0.72
     abs_x = np.abs(x)
@@ -247,25 +353,34 @@ def unclipped_master(
         limited = knee + headroom * np.tanh(excess)
         x = x.copy()
         x[over] = np.sign(x[over]) * limited
-    # Hard safety guard strictly below ceiling
+    # Hard safety guard strictly below ceiling.
     x = np.clip(x, -ceiling * 0.999, ceiling * 0.999).astype(np.float32)
 
-    # 5. Smooth raised-cosine edge fades + breath/decay padding so endings never snap shut
+    # 5. Raised-cosine edge fades and breath/decay padding.
     n_in = min(x.size // 4, int(round(sr * fade_in_ms / 1000.0)))
     n_out = min(x.size // 3, int(round(sr * fade_out_ms / 1000.0)))
     if n_in > 1:
-        ramp_in = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, n_in, dtype=np.float32)))
+        ramp_in = 0.5 * (
+            1.0 - np.cos(np.linspace(0.0, math.pi, n_in, dtype=np.float32))
+        )
         x[:n_in] *= ramp_in
     if n_out > 1:
-        ramp_out = 0.5 * (1.0 + np.cos(np.linspace(0.0, math.pi, n_out, dtype=np.float32)))
+        ramp_out = 0.5 * (
+            1.0 + np.cos(np.linspace(0.0, math.pi, n_out, dtype=np.float32))
+        )
         x[-n_out:] *= ramp_out
 
-    lead = np.zeros(max(0, int(round(sr * lead_pad_ms / 1000.0))), dtype=np.float32)
-    tail = np.zeros(max(0, int(round(sr * tail_pad_ms / 1000.0))), dtype=np.float32)
+    n_lead = max(0, int(round(sr * lead_pad_ms / 1000.0)))
+    n_tail = max(0, int(round(sr * tail_pad_ms / 1000.0)))
+    lead = np.zeros(n_lead, dtype=np.float32)
+    tail = np.zeros(n_tail, dtype=np.float32)
     out = np.concatenate([lead, x, tail]).astype(np.float32)
     metrics = analyze_audio_quality(out, sr)
     metrics["ceiling_dbtp"] = peak_ceiling_dbtp
-    metrics["hard_clip_free"] = bool(metrics["clipped_samples"] == 0 and metrics["peak_linear"] <= ceiling + 1e-4)
+    metrics["hard_clip_free"] = bool(
+        metrics["clipped_samples"] == 0
+        and metrics["peak_linear"] <= ceiling + 1e-4
+    )
     return out, metrics
 
 
@@ -277,9 +392,18 @@ def slice_long_recording_vad(
     min_silence_s: float = 0.35,
     pad_s: float = 0.15,
 ) -> List[Tuple[int, int, np.ndarray]]:
-    """Split a long recording (home video, voicemail, reading session) into clean training clips.
+    """Split a long recording into clean speech segments using energy VAD.
 
-    Returns list of (start_sample, end_sample, clip_wav).
+    Args:
+        wav: Mono waveform array from a long recording.
+        sr: Sample rate in Hz.
+        min_dur_s: Minimum kept segment duration in seconds.
+        max_dur_s: Maximum segment duration before splitting at quiet minima.
+        min_silence_s: Minimum silence run in seconds to end a voiced phrase.
+        pad_s: Context padding added to each side of a detected segment.
+
+    Returns:
+        List of (start_sample, end_sample, clip_waveform) tuples.
     """
     x = np.asarray(wav, dtype=np.float32).reshape(-1)
     if x.size == 0:
@@ -295,7 +419,7 @@ def slice_long_recording_vad(
     thresh = max(noise_est * 2.5, speech_est * 0.14, 0.004)
     voiced = rms >= thresh
 
-    # Merge short silences inside phrases
+    # Merge short silences inside phrases.
     min_sil_frames = max(1, int(round(min_silence_s / 0.02)))
     segments: List[Tuple[int, int]] = []
     in_seg = False
@@ -317,7 +441,7 @@ def slice_long_recording_vad(
     if in_seg:
         segments.append((seg_start, n_frames))
 
-    # Split overly long segments at local energy minima and filter by [min_dur_s, max_dur_s]
+    # Split overly long segments at local energy minima and filter duration.
     pad_samples = int(round(pad_s * sr))
     min_samples = int(round(min_dur_s * sr))
     max_samples = int(round(max_dur_s * sr))
@@ -327,11 +451,12 @@ def slice_long_recording_vad(
         e0 = min(x.size, fe * frame + pad_samples)
         cur = s0
         while e0 - cur > max_samples:
-            # Find quietest cut point in [cur + 0.55*max, cur + max]
+            # Find quietest cut point in [cur + 0.55*max, cur + max].
             search_lo = (cur + int(0.55 * max_samples)) // frame
             search_hi = min(n_frames - 1, (cur + max_samples) // frame)
             if search_hi > search_lo:
-                cut_f = search_lo + int(np.argmin(rms[search_lo : search_hi + 1]))
+                rel_min = int(np.argmin(rms[search_lo:search_hi + 1]))
+                cut_f = search_lo + rel_min
                 cut = min(e0, max(cur + min_samples, cut_f * frame))
             else:
                 cut = cur + max_samples
@@ -343,12 +468,38 @@ def slice_long_recording_vad(
     return clips
 
 
-def encode_mp3_if_available(wav_path: pathlib.Path, mp3_path: pathlib.Path, bitrate: str = "192k") -> bool:
-    """Optionally transcode WAV to MP3 via ffmpeg for lightweight browser/tablet sharing."""
+def encode_mp3_if_available(
+    wav_path: pathlib.Path,
+    mp3_path: pathlib.Path,
+    bitrate: str = "192k",
+) -> bool:
+    """Optionally transcode a WAV file to MP3 via ffmpeg when installed.
+
+    Args:
+        wav_path: Path to the source WAV file.
+        mp3_path: Destination MP3 path.
+        bitrate: Target MP3 bitrate string (e.g. '192k').
+
+    Returns:
+        True if ffmpeg succeeded and mp3_path exists, False otherwise.
+    """
     ff = find_ffmpeg()
     if not ff:
         return False
     mp3_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ff, "-nostdin", "-y", "-v", "error", "-i", str(wav_path), "-codec:a", "libmp3lame", "-b:a", bitrate, str(mp3_path)]
+    cmd = [
+        ff,
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(wav_path),
+        "-codec:a",
+        "libmp3lame",
+        "-b:a",
+        bitrate,
+        str(mp3_path),
+    ]
     res = subprocess.run(cmd, capture_output=True)
     return res.returncode == 0 and mp3_path.is_file()

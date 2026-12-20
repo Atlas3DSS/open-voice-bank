@@ -1,0 +1,3 @@
+# CPU verification environment. Install the optional model stack with .[gpu].
+numpy==2.2.6 ; python_version == "3.10"
+numpy==2.4.3 ; python_version >= "3.11"

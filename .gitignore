@@ -1,9 +1,13 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+.venv/
+venv/
 build/
 dist/
 .pytest_cache/
+.ruff_cache/
+.ovb_studio/
 *.tmp
 .DS_Store
 raw_*/

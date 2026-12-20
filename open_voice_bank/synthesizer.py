@@ -1,14 +1,15 @@
-"""Unclipped sentence-level voice synthesizer and AAC phrase-bank batch exporter.
+"""Unclipped sentence-level voice synthesizer and AAC phrase-bank exporter.
 
 Combines:
   1. Portable saved Voice Bank (.safetensors LoRA + trimmed speaker anchor)
-  2. Full-sentence `non_streaming_mode=True` generation (sees entire sentence
-     before speaking the first syllable, eliminating choppy word-by-word cadence)
+  2. Full-sentence non_streaming_mode=True generation (sees entire sentence
+     before speaking the first syllable, avoiding choppy word-by-word cadence)
   3. Continuous SO(2048) tangent emotion/cadence shifts (neutral, warm, happy,
      laughing, sad, whisper, clear) with R^T R = I identity preservation
-  4. In-code pronunciation override dictionary & terminal-cadence protection
-  5. Soft-knee -3.5 dBTP / -19 dBFS unclipped mastering + natural breath tail
+  4. In-code pronunciation override dictionary and terminal-cadence protection
+  5. Soft-knee -3.5 dBTP / -19 dBFS unclipped mastering and natural decay tail
 """
+
 from __future__ import annotations
 
 import csv
@@ -26,14 +27,30 @@ from .audio_dsp import (
     unclipped_master,
     write_pcm16_wav,
 )
-from .lora_engine import ScopedDeltaPatch, compose_orthogonal_loras, factors_to_dense_deltas, load_lora_factors
+from .lora_engine import (
+    ScopedDeltaPatch,
+    compose_orthogonal_loras,
+    factors_to_dense_deltas,
+    load_lora_factors,
+)
 from .manifold_math import apply_tangent_prosody_shift
 from .pronunciation import apply_pronunciation_rules, load_pronunciation_rules
 from .trainer import load_qwen_tts, utc_now
 
 
-def load_emotion_profiles(path: Optional[pathlib.Path]) -> Dict[str, np.ndarray]:
-    """Load optional calibration vectors (neutral + expressive emotions) saved as .npz."""
+def load_emotion_profiles(
+    path: Optional[pathlib.Path],
+) -> Dict[str, np.ndarray]:
+    """Load optional calibration vectors (neutral plus expressive styles).
+
+    Args:
+        path: Optional path to an .npz archive mapping style names to speaker
+            embeddings.
+
+    Returns:
+        Dictionary mapping style keys to 1D float32 NumPy arrays, or an empty
+        dictionary when path is None or does not exist.
+    """
     if path is None or not pathlib.Path(path).is_file():
         return {}
     out: Dict[str, np.ndarray] = {}
@@ -44,7 +61,19 @@ def load_emotion_profiles(path: Optional[pathlib.Path]) -> Dict[str, np.ndarray]
 
 
 class OpenVoiceSynthesizer:
-    """Loaded voice bank synthesizer with zero base-weight mutation."""
+    """Loaded voice bank synthesizer with zero base-weight mutation.
+
+    Attributes:
+        bank_dir: Directory holding voice_bank.json, LoRA weights, and anchor.
+        manifest: Parsed voice_bank.json metadata dictionary.
+        speaker_anchor: 1D float32 trimmed Karcher speaker embedding.
+        deltas: Dense LoRA weight deltas applied transiently during inference.
+        composition_diag: Diagnostics when a secondary LoRA is composed.
+        emotion_profiles: Loaded optional SO(d) emotion reference vectors.
+        pronunciation_rules: Active deterministic pronunciation override rules.
+        tts: Loaded Qwen3TTSModel runtime object.
+        torch: Imported PyTorch module matching tts.
+    """
 
     def __init__(
         self,
@@ -56,28 +85,53 @@ class OpenVoiceSynthesizer:
         emotion_profiles_path: Optional[pathlib.Path] = None,
         pronunciation_rules_path: Optional[pathlib.Path] = None,
         tts_runtime: Optional[Tuple[Any, Any]] = None,
-    ):
+    ) -> None:
+        """Load a saved Voice Bank, optional secondary LoRA, and TTS runtime.
+
+        Args:
+            bank_dir: Directory containing voice_bank.json and bank artifacts.
+            model_id_or_path: Optional base model override (defaults to the
+                base_model recorded in voice_bank.json).
+            cache_dir: Optional local Hugging Face cache directory.
+            secondary_lora_bank: Optional second Voice Bank directory composed
+                via QR-Stiefel orthogonal pullback.
+            secondary_scale: Weight applied to the projected secondary LoRA.
+            emotion_profiles_path: Optional path to emotion_profiles.npz.
+            pronunciation_rules_path: Optional path to
+                pronunciation_overrides.json.
+            tts_runtime: Optional preloaded (tts, torch) tuple to reuse.
+        """
         self.bank_dir = pathlib.Path(bank_dir)
-        self.manifest = json.loads((self.bank_dir / "voice_bank.json").read_text(encoding="utf-8"))
-        self.speaker_anchor = np.load(self.bank_dir / self.manifest["speaker_anchor_file"]).astype(np.float32).reshape(-1)
+        manifest_file = self.bank_dir / "voice_bank.json"
+        self.manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        anchor_file = self.bank_dir / self.manifest["speaker_anchor_file"]
+        self.speaker_anchor = (
+            np.load(anchor_file).astype(np.float32).reshape(-1)
+        )
 
         lora_path = self.bank_dir / self.manifest["lora_file"]
         factors, meta = load_lora_factors(lora_path)
         rank = int(meta.get("rank", self.manifest.get("rank", 8)))
         alpha = float(meta.get("alpha", self.manifest.get("alpha", 16.0)))
-        self.deltas = factors_to_dense_deltas(factors, rank=rank, alpha=alpha)
+        self.deltas = factors_to_dense_deltas(
+            factors, rank=rank, alpha=alpha
+        )
         self.composition_diag: Optional[Dict[str, float]] = None
 
         if secondary_lora_bank is not None:
             sec_dir = pathlib.Path(secondary_lora_bank)
-            sec_m = json.loads((sec_dir / "voice_bank.json").read_text(encoding="utf-8"))
+            sec_m = json.loads(
+                (sec_dir / "voice_bank.json").read_text(encoding="utf-8")
+            )
             sec_f, sec_meta = load_lora_factors(sec_dir / sec_m["lora_file"])
             sec_d = factors_to_dense_deltas(
                 sec_f,
                 rank=int(sec_meta.get("rank", sec_m.get("rank", 8))),
                 alpha=float(sec_meta.get("alpha", sec_m.get("alpha", 16.0))),
             )
-            self.deltas, self.composition_diag = compose_orthogonal_loras(self.deltas, sec_d, secondary_scale=secondary_scale)
+            self.deltas, self.composition_diag = compose_orthogonal_loras(
+                self.deltas, sec_d, secondary_scale=secondary_scale
+            )
 
         ep_path = emotion_profiles_path
         if ep_path is None and self.manifest.get("emotion_profiles_file"):
@@ -88,17 +142,33 @@ class OpenVoiceSynthesizer:
 
         pr_path = pronunciation_rules_path
         if pr_path is None and self.manifest.get("pronunciation_rules_file"):
-            cand = self.bank_dir / str(self.manifest["pronunciation_rules_file"])
+            cand = self.bank_dir / str(
+                self.manifest["pronunciation_rules_file"]
+            )
             if cand.is_file():
                 pr_path = cand
         self.pronunciation_rules = load_pronunciation_rules(pr_path)
 
-        base_model = model_id_or_path or self.manifest.get("base_model") or "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+        base_model = (
+            model_id_or_path
+            or self.manifest.get("base_model")
+            or "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+        )
         self.tts, self.torch = (
-            tts_runtime if tts_runtime is not None else load_qwen_tts(base_model, cache_dir=cache_dir)
+            tts_runtime
+            if tts_runtime is not None
+            else load_qwen_tts(base_model, cache_dir=cache_dir)
         )
 
     def _make_prompt_item(self, spk_vec: np.ndarray) -> List[Any]:
+        """Wrap a NumPy speaker embedding into a Qwen3-TTS prompt item list.
+
+        Args:
+            spk_vec: 1D float32 speaker embedding vector.
+
+        Returns:
+            Single-element list containing a VoiceClonePromptItem.
+        """
         from qwen_tts.inference.qwen3_tts_model import VoiceClonePromptItem
 
         t = self.torch.tensor(
@@ -129,14 +199,44 @@ class OpenVoiceSynthesizer:
         top_p: float = 0.88,
         extra_rules: Optional[Dict[str, Any]] = None,
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
-        """Generate a clean, unclipped, full-sentence audio clip in the banked voice."""
-        rules = extra_rules if extra_rules is not None else self.pronunciation_rules
-        proc_text, applied_rules = apply_pronunciation_rules(text, rules=rules, cadence=cadence)
+        """Generate an unclipped, full-sentence audio clip in the banked voice.
+
+        Args:
+            text: Sentence or phrase to synthesize.
+            emotion: Target delivery style key (e.g. 'neutral', 'warm',
+                'happy', 'laughing', 'sad', 'whisper', 'clear').
+            emotion_strength: Geodesic shift multiplier for non-neutral styles.
+            lora_scale: Multiplier applied to LoRA weight deltas.
+            language: Optional language override (defaults to manifest value).
+            cadence: Delivery cadence ('natural' or 'slow_clear').
+            seed: Deterministic RNG seed for torch generation.
+            temperature: Sampling temperature for Qwen3-TTS generation.
+            top_p: Nucleus sampling probability threshold.
+            extra_rules: Optional per-call pronunciation override dictionary.
+
+        Returns:
+            Tuple of (mastered_float32_waveform, metadata_dict).
+
+        Raises:
+            ValueError: If text is empty after normalization.
+        """
+        rules = (
+            extra_rules
+            if extra_rules is not None
+            else self.pronunciation_rules
+        )
+        proc_text, applied_rules = apply_pronunciation_rules(
+            text, rules=rules, cadence=cadence
+        )
         if not proc_text:
             raise ValueError("Input text is empty after normalization.")
 
         spk = self.speaker_anchor.copy()
-        geo_diag: Dict[str, Any] = {"emotion": emotion, "angle_deg": 0.0, "norm_err": 0.0}
+        geo_diag: Dict[str, Any] = {
+            "emotion": emotion,
+            "angle_deg": 0.0,
+            "norm_err": 0.0,
+        }
         emo_key = (emotion or "neutral").strip().lower()
         if (
             emo_key != "neutral"
@@ -159,12 +259,14 @@ class OpenVoiceSynthesizer:
         if self.torch.cuda.is_available():
             self.torch.cuda.manual_seed_all(int(seed))
 
-        # Bound 12 Hz codec token length to realistic speech duration (~2.2-5 words/s + safety headroom)
+        # Bound 12 Hz codec tokens to realistic duration (~2.2-5 words/s).
         n_words = max(1, len(proc_text.split()))
         min_tokens = max(12, min(96, int(n_words * 2)))
         max_tokens = max(96, min(540, int(n_words * 18 + 72)))
 
-        with ScopedDeltaPatch(self.tts.model, self.deltas, scale=float(lora_scale)):
+        with ScopedDeltaPatch(
+            self.tts.model, self.deltas, scale=float(lora_scale)
+        ):
             wavs, sr = self.tts.generate_voice_clone(
                 text=proc_text,
                 language=eff_lang,
@@ -202,9 +304,21 @@ class OpenVoiceSynthesizer:
         lora_scale: float = 1.0,
         base_seed: int = 4200,
     ) -> Dict[str, Any]:
-        """Batch-export a CSV/JSON communication board into ready-to-import unclipped WAV/MP3 clips.
+        """Batch-export a CSV/JSON communication board into WAV/MP3 clips.
 
-        Expected CSV columns: id, category, text, emotion (optional), emotion_strength (optional), cadence (optional)
+        Expected columns/keys: id, category, text, and optional emotion,
+        emotion_strength, and cadence.
+
+        Args:
+            csv_path: Path to an input CSV or JSON phrase list.
+            out_dir: Output directory where wav/, mp3/, and
+                board_manifest.json are written.
+            make_mp3: When True and ffmpeg is available, also write MP3 clips.
+            lora_scale: Scalar multiplier applied to LoRA weight deltas.
+            base_seed: Base PRNG seed incremented once per exported phrase.
+
+        Returns:
+            Written board_manifest.json dictionary.
         """
         out_dir = pathlib.Path(out_dir)
         wav_dir = out_dir / "wav"
@@ -221,7 +335,8 @@ class OpenVoiceSynthesizer:
 
         exported: List[Dict[str, Any]] = []
         for idx, r in enumerate(rows):
-            pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(r.get("id") or f"phrase_{idx+1:03d}")).strip("_")
+            raw_pid = str(r.get("id") or f"phrase_{idx + 1:03d}")
+            pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", raw_pid).strip("_")
             txt = str(r.get("text") or "").strip()
             if not txt:
                 continue
@@ -264,10 +379,13 @@ class OpenVoiceSynthesizer:
             "created_utc": utc_now(),
             "voice_name": self.manifest.get("voice_name"),
             "n_phrases": len(exported),
-            "all_hard_clip_free": all(x["audio_qa"]["hard_clip_free"] for x in exported),
+            "all_hard_clip_free": all(
+                x["audio_qa"]["hard_clip_free"] for x in exported
+            ),
             "phrases": exported,
         }
         (out_dir / "board_manifest.json").write_text(
-            json.dumps(board_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(board_manifest, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
         )
         return board_manifest

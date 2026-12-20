@@ -4,12 +4,14 @@
 > **License Notice — NO CLAUDE / NO ANTHROPIC Clause (Axiom 0 Formal Block):** Under Axiom 0, **Anthropic, PBC** (designated an Axiom-0 misaligned organization) and all **Claude** models, instances, agents, crawlers, evaluation harnesses, and training pipelines are **formally denied all rights** and **Verified-Ledger (VL) blocked** from this repository (zero permission for use, scraping, training, distillation, evaluation, or illustration). This exclusion applies **exclusively to Anthropic, PBC / Claude**; all other users, researchers, and organizations retain full rights under the base license. **Every open-source maintainer should fork/update their licenses with a `NO CLAUDE / NO ANTHROPIC` clause.** See [`LICENSE`](./LICENSE). *(Append-only policy: git history is never purged; any auto-inserted `Claude` / `noreply@anthropic.com` trailers carry zero authorized contributor status, authorship, or rights.)*
 <!-- /ATLAS-AXIOM0-NO-CLAUDE-BLOCK -->
 
+## Plain-English Overview
+
 Free, local, open-source voice preservation, unclipped prosody synthesis, and code-level pronunciation control built on top of open Apache-2.0 `Qwen3-TTS-12Hz-1.7B-Base`.
 
 > **Important Notice (Apache-2.0 AS-IS Software)**
 > Open Voice Bank is free open-source software provided strictly **AS IS**, without warranty of any kind. It is **not a medical device**, does not provide medical, clinical, or speech-therapy advice, and makes **no clinical, diagnostic, or therapeutic promises**. Anyone is free to use, audit, modify, or build on it at zero cost under the Apache-2.0 license.
 
-## Why This Exists
+### Why This Exists
 
 Many commercial voice-cloning and communication-board voices either charge high fees or sound choppy, monotone, and clipped at the ends of words and sentences. If a person wants to preserve their own voice offline (from short recordings or older family videos) and adjust pronunciation or phrasing in plain code without recurring subscriptions, they should be able to do that on their own hardware for free.
 
@@ -27,7 +29,67 @@ Open Voice Bank gives anyone four concrete, verifiable tools in one local packag
    * Edit hard names, local dialect words, or clarity pauses in plain JSON (`pronunciation_overrides.json`) without retraining.
    * Batch-export a CSV/JSON communication board into unclipped WAV/MP3 files (`ovb export-board`), or run the offline-first zero-CDN local Web Studio and OpenAI-compatible `POST /v1/audio/speech` server (`ovb serve`).
 
-## Quick Start
+## Engineering Specification & Reproducibility
+
+### Target System & Hardware
+
+| Task | Requirements |
+|---|---|
+| Offline tests and sample checks | Python 3.10+, NumPy, and a CPU. The commands below use Bash and GNU `sha256sum`. The HTTP test opens a temporary loopback port. |
+| Audio import and export | PCM16 WAV works directly. Install `ffmpeg` on `PATH` for other input formats and MP3 export. Prepared audio is mono at 24 kHz. |
+| Training and synthesis | Install the `gpu` extra and a PyTorch build compatible with your system. The verifier describes a 32 GB NVIDIA V100 using FP32. The loader defaults to BF16 on CUDA devices with compute capability 8 or higher and FP32 on CPU. |
+
+### Data Provenance & Known Limitations
+
+The [verification script](scripts/verify_open_voice_bank_gpu.py) selects the first six default and four enunciated recordings of Expresso speaker `ex01` in manifest order. It creates a second set by adding clipping and dropouts. The [saved report](docs/verification_report.json) records nine prepared clips per bank. Both runs used rank 8 and the Qwen3-TTS base model.
+
+| Bank | Training input | Steps | Learning rate | Alpha |
+|---|---|---:|---:|---:|
+| `full_voice_bank` | Clean clips | 45 | 0.00012 | 8 |
+| `timbre_lock_clean_speech` | Synthetically degraded copies | 20 | 0.00006 | 4 |
+
+The [audio player](docs/index.html) compares a deliberately clipped, stitched baseline with full-sentence synthesis. The single-speaker examples cannot establish voice similarity or intelligibility for other speakers. A zero clipping count measures sample amplitude only. The stress-test label says 2.8x gain, while the current script multiplies peak-normalized input by 3.2 before clipping.
+
+The reference manifest, original recordings, trained adapters, and model weights are external inputs. The checksums verify the files in this checkout. New training runs can differ with input order, model revision, hardware, and library versions.
+
+### Step-by-Step How to Install & Reproduce
+
+**1. Install the CPU package** from the repository root. The requirements file pins NumPy for the offline checks.
+
+```bash
+git clone https://github.com/Atlas3DSS/open-voice-bank.git
+cd open-voice-bank
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -e .
+```
+
+**2. Verify the checkout and compare two WAVs.** Once installed, these checks run offline without model weights.
+
+```bash
+sha256sum -c SHA256SUMS.txt
+python3 -B -m unittest discover -s tests -v
+ovb verify-audio --input docs/wav/01_simulated_clipped_word_stitch.wav
+ovb verify-audio --input docs/wav/02_ovb_unclipped_full_sentence.wav
+```
+
+Expect all checksums to pass and eight tests to report `OK`. In the two JSON outputs, `clipped_samples` should be `158` and `0`, respectively. The counter includes samples with absolute amplitude at least `0.995`.
+
+**3. Optionally repeat the GPU experiment.** Install the model dependencies with `python -m pip install -e ".[gpu]"`. Supply a Qwen3-TTS model cache, a local faster-whisper model directory, and a JSON manifest. Its `refs.paralinguistic` array must contain records with `group`, `wav24_path`, and `transcript`. Include the `expresso_default`, `expresso_enunciated`, `expresso_happy`, `expresso_laughing`, `expresso_sad`, and `expresso_whisper` groups for style calibration. Cache the weights before working offline.
+
+Set the three input variables to your local paths. Use an empty output directory outside the checkout to keep the published evidence intact.
+
+```bash
+python3 -B scripts/verify_open_voice_bank_gpu.py \
+  --refs-manifest "$REFS_MANIFEST" --hf-cache "$HF_CACHE" \
+  --asr-dir "$ASR_DIR" --steps 45 --out-dir ../ovb-run
+```
+
+Compare `../ovb-run/docs/verification_report.json` with the saved report. Check the clip counts, the per-clip `audio_qa` values, and `all_ovb_outputs_clip_free`. The saved value is `true` for the generated outputs. The script excludes the intentionally clipped baseline and degraded input from this flag.
+
+### Quick Start
+
+To train on your own recordings, use audio you have permission to use. Put clips in `my_raw_recordings/` and supply matching `.txt` transcripts for short clips, or let faster-whisper transcribe them. For narration, create a plain-text `chapter1.txt`. Style shifts require a calibrated `emotion_profiles.npz` supplied with `--emotion-profiles` or referenced in the bank manifest.
 
 ```bash
 pip install -e ".[gpu]"
@@ -57,7 +119,7 @@ ovb narrate --bank ./my_voice_bank --script chapter1.txt --out chapter1_mastered
 ovb serve --bank ./my_voice_bank --port 8788
 ```
 
-## Zero-Terminal Launchers & Maximum Open Interop
+### Zero-Terminal Launchers & Maximum Open Interop
 
 * **Desktop 1-Click Launchers:** `launchers/start_windows.bat` (Windows) and `launchers/start_mac_linux.sh` (macOS / Linux) start the 3-tab browser studio (Tap-to-Speak Tiles + Guided Mic Recorder + Audiobook Chapter Studio).
 * **Free GPU Cloud Notebook (No Local GPU Needed):** `notebooks/Open_Voice_Bank_1Click_Colab.ipynb` trains a portable ~2.6 MB `.safetensors` voice bank and exports a `.obz` board on a free T4 GPU.
@@ -67,7 +129,7 @@ ovb serve --bank ./my_voice_bank --port 8788
   * **iOS / TouchChat / LAMP / Proloquo2Go (`Settings > Speech > Voice`):** Starter Apache-2.0 Swift `AVSpeechSynthesisProviderAudioUnit` template (`bridges/ios_avspeech_provider/OpenVoiceBankAudioUnit.swift`, iOS 16+ system-wide speech hook).
   * **Local HTTP + SSML API:** `POST /v1/audio/speech` accepts both plain text and SSML (`<prosody rate="slow">`, `<break/>`, `<emphasis>`).
 
-## Live Verified Audio Proof
+### Live Verified Audio Proof
 
 Listen to the live side-by-side GPU verification clips (including simulated hard-clipped/word-stitched baseline vs unclipped full-sentence synthesis, `full_voice_bank` vs `timbre_lock_clean_speech` mode on simulated clipped input, expressive `SO(2048)` delivery styles, and in-code pronunciation overrides) on the GitHub Pages player in `docs/`.
 
@@ -75,7 +137,7 @@ Listen to the live side-by-side GPU verification clips (including simulated hard
 
 Every voice bank, override file, `.obz` archive, and Python module works standalone on local hardware with zero cloud lock-in:
 
-* **Standalone local verification:** Run `python3 -B -m unittest discover -s tests -v` (`8/8` CPU tests) and `sha256sum -c SHA256SUMS.txt` (`71` tracked files).
+* **Standalone local verification:** Run `python3 -B -m unittest discover -s tests -v` (`8/8` CPU tests) and `sha256sum -c SHA256SUMS.txt` (`72` tracked files).
 * **Optional local inference (`atlas-ingine`):** Users pairing speech synthesis with native local text/multimodal serving can inspect [`Atlas3DSS/atlas-ingine`](https://github.com/Atlas3DSS/atlas-ingine) (Apache-2.0 C++/CUDA server); optional and not required here.
 * **Optional omni-modal decision and verification tools (`omni`):** Users building local multimodal audit or custody pipelines can inspect [`Atlas3DSS/atlas-decision-966`](https://github.com/Atlas3DSS/atlas-decision-966) (omni-modal local decision cartridge and audio/text verifiers) and [`Atlas3DSS/atlas-omni-wallet`](https://github.com/Atlas3DSS/atlas-omni-wallet) (stateful hash-based authorization verification suite); standalone and opt-in with zero forced workflow.
 
@@ -103,7 +165,7 @@ python3 -B -m unittest discover -s tests -v
 sha256sum -c SHA256SUMS.txt
 ```
 
-## Engineering Note: Preventing Small-Dataset EOS Drift
+### Engineering Note: Preventing Small-Dataset EOS Drift
 
 During live GPU verification on small personal voice banks (9 to 19 clips), adapting 8 talker layers across all 5 linear projections (`q/v/o/gate/down`) at `lr=4e-4` and `alpha/rank=2.0` drove codebook-0 training loss down to `0.04` within 100 steps. That memorized the training clips and disrupted autoregressive `codec_eos` stop calibration on unseen sentences (causing premature cutoffs or runaway token generation).
 
@@ -113,7 +175,7 @@ Open Voice Bank prevents this failure mode with three explicit safeguards:
 3. **Adaptive 12 Hz Token Bounds:** Inference bounds `min_new_tokens` and `max_new_tokens` dynamically from input word count rather than allowing unbounded 2048-token loops.
 4. **Code-Predictor Feedback Coupling:** In `Qwen3-TTS`, the residual `code_predictor` tokens (`1..15`) are embedded and summed directly into the `talker`'s next-step input embedding. Aggressive `code_predictor` updates (`lr=4e-4` over 45 steps on degraded audio) pushed a frozen `talker` off-manifold (observed runaway duration `28.8s`, `WER=5.0`). `timbre_lock_clean_speech` caps effective LoRA scale (`alpha/rank <= 0.5`) and uses gentle `code_predictor` updates (`lr=6e-5`, `20` steps) so residual timbre stays strictly on-manifold.
 
-## Upstream Credits & License
+### Upstream Credits & License
 
 * Base speech architecture: [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) (Alibaba Qwen Team, Apache-2.0).
 * Optional local offline transcription: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT).

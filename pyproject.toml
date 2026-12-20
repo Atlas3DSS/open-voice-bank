@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,18 +7,18 @@ name = "open-voice-bank"
 version = "0.1.0"
 description = "Free, local, open-source voice banking, unclipped prosody synthesis, and code-level pronunciation control on Qwen3-TTS."
 readme = "README.md"
-license = {text = "Apache-2.0"}
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
-    "numpy>=1.24",
+    "numpy>=1.24.0,<3.0.0",
 ]
 
 [project.optional-dependencies]
 gpu = [
-    "torch>=2.4",
-    "safetensors>=0.4",
-    "qwen-tts>=0.0.5",
-    "faster-whisper>=1.0",
+    "torch>=2.4.0,<3.0.0",
+    "safetensors>=0.4.0,<1.0.0",
+    "qwen-tts>=0.0.5,<1.0.0",
+    "faster-whisper>=1.0.0,<2.0.0",
 ]
 
 [project.scripts]
@@ -26,3 +26,12 @@ ovb = "open_voice_bank.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["open_voice_bank*"]
+
+[tool.ruff]
+line-length = 79
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
