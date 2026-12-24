@@ -35,13 +35,13 @@ Open Voice Bank gives anyone four concrete, verifiable tools in one local packag
 
 | Task | Requirements |
 |---|---|
-| Offline tests and sample checks | Python 3.10+, NumPy, and a CPU. The commands below use Bash and GNU `sha256sum`. The HTTP test opens a temporary loopback port. |
+| Offline tests and sample checks | Python 3.10+, NumPy, and a CPU. The commands below use Bash and GNU `sha256sum`. The HTTP test opens a temporary loopback port. Measured on AMD Ryzen 9 5900XT (Linux, Python 3.12.3): `8/8` tests in `0.69 s` wall time, peak host RSS `49,808 KiB` (`48.6 MiB`). |
 | Audio import and export | PCM16 WAV works directly. Install `ffmpeg` on `PATH` for other input formats and MP3 export. Prepared audio is mono at 24 kHz. |
-| Training and synthesis | Install the `gpu` extra and a PyTorch build compatible with your system. The verifier describes a 32 GB NVIDIA V100 using FP32. The loader defaults to BF16 on CUDA devices with compute capability 8 or higher and FP32 on CPU. |
+| Training and synthesis | Install the `gpu` extra and a PyTorch build compatible with your system. The verifier describes a 32 GB NVIDIA V100 using FP32. The loader defaults to BF16 on CUDA devices with compute capability 8 or higher and FP32 on CPU. Saved 2026-12-18 V100 run (`docs/verification_report.json`): `full_voice_bank` LoRA training `6.46 s` (`2.598 MB`, 18 modules), `timbre_lock_clean_speech` LoRA training `2.16 s` (`1.096 MB`, 10 modules), total script wall time `295.44 s`. Peak GPU VRAM, peak host RAM, and per-clip synthesis wall time / real-time factor (RTF) were not logged (`[00]`) in that saved 2026-12-18 report; `scripts/verify_open_voice_bank_gpu.py` now records `peak_gpu_vram_mb`, `peak_host_rss_mb`, `synth_elapsed_s`, and `real_time_factor` on new runs. |
 
 ### Data Provenance & Known Limitations
 
-The [verification script](scripts/verify_open_voice_bank_gpu.py) selects the first six default and four enunciated recordings of Expresso speaker `ex01` in manifest order. It creates a second set by adding clipping and dropouts. The [saved report](docs/verification_report.json) records nine prepared clips per bank. Both runs used rank 8 and the Qwen3-TTS base model.
+The [verification script](scripts/verify_open_voice_bank_gpu.py) selects the first six default and four enunciated recordings of Expresso speaker `ex01` (`ylacombe/expresso`, licensed **`CC-BY-NC-4.0`**, non-commercial) in manifest order. It creates a second set by adding clipping and dropouts. All redistributed Expresso-derived demo clips under `docs/wav/`, `docs/mp3/`, and `docs/board_export/` are **non-commercial (`CC-BY-NC-4.0`)** and are separate from the repository's Apache-2.0 source code. The [saved report](docs/verification_report.json) records nine prepared clips per bank. Both runs used rank 8 and the Qwen3-TTS base model.
 
 | Bank | Training input | Steps | Learning rate | Alpha |
 |---|---|---:|---:|---:|
@@ -49,6 +49,11 @@ The [verification script](scripts/verify_open_voice_bank_gpu.py) selects the fir
 | `timbre_lock_clean_speech` | Synthetically degraded copies | 20 | 0.00006 | 4 |
 
 The [audio player](docs/index.html) compares a deliberately clipped, stitched baseline with full-sentence synthesis. The single-speaker examples cannot establish voice similarity or intelligibility for other speakers. A zero clipping count measures sample amplitude only. The stress-test label says 2.8x gain, while the current script multiplies peak-normalized input by 3.2 before clipping.
+
+Observed non-monotonic / imperfect metrics in the saved report (`docs/verification_report.json`):
+* **`timbre_lock_clean_speech` training loss (`docs/verification_report.json:83-88`):** total/sub-talker (`1..15`) loss increased slightly (`11.2258 -> 11.2919`) over 20 steps on synthetically degraded audio while codebook-0 loss moved `1.896 -> 1.5103`.
+* **Emotion-slider ASR WER (`docs/verification_report.json:161-299`):** `5/7` emotion clips (`neutral`, `happy`, `laughing`, `whisper`, `clear`) recorded `wer: 0.1429` (`2/7` clips `warm` and `sad` recorded `wer: 0.0`), driven by `faster-whisper` transcribing `"I am"` as `"I'm"` (2 word edits over 14 reference words).
+* **Epistemic boundary:** `certifies_zero_unknowns: false` — single-speaker `ex01` verification checks clip-free DSP bounds, LoRA roundtrip, and recorded ASR/speaker-cosine metrics on the archived clips only; generalization to unseen voices, acoustic environments, or clinical/AAC populations is unverified (`[00]`).
 
 The reference manifest, original recordings, trained adapters, and model weights are external inputs. The checksums verify the files in this checkout. New training runs can differ with input order, model revision, hardware, and library versions.
 
@@ -77,7 +82,7 @@ Expect all checksums to pass and eight tests to report `OK`. In the two JSON out
 
 **3. Optionally repeat the GPU experiment.** Install the model dependencies with `python -m pip install -e ".[gpu]"`. Supply a Qwen3-TTS model cache, a local faster-whisper model directory, and a JSON manifest. Its `refs.paralinguistic` array must contain records with `group`, `wav24_path`, and `transcript`. Include the `expresso_default`, `expresso_enunciated`, `expresso_happy`, `expresso_laughing`, `expresso_sad`, and `expresso_whisper` groups for style calibration. Cache the weights before working offline.
 
-Set the three input variables to your local paths. Use an empty output directory outside the checkout to keep the published evidence intact.
+Set the three input paths via CLI flags (`--refs-manifest`, `--hf-cache`, `--asr-dir`) or environment variables (`OVB_REFS_MANIFEST`, `OVB_HF_CACHE`, `OVB_ASR_DIR`). Use an empty output directory outside the checkout to keep the published evidence intact.
 
 ```bash
 python3 -B scripts/verify_open_voice_bank_gpu.py \
@@ -148,7 +153,7 @@ Every voice bank, override file, `.obz` archive, and Python module works standal
 | Component | Module | Key Invariant |
 |---|---|---|
 | Anti-clipping DSP & VAD rescue | `open_voice_bank/audio_dsp.py` | Soft-knee limiter strictly below `-3.5 dBTP` (`hard_clip_free == True`), 90 ms decay tail, raised-cosine fades |
-| Spherical geometry & pullback | `open_voice_bank/manifold_math.py` | Exact `SO(d)` geodesics (`||R^T R - I||_F < 1e-14`), trimmed Karcher barycenter, QR-Stiefel LoRA pullback (`leak == 0`) |
+| Spherical geometry & pullback | `open_voice_bank/manifold_math.py` | Exact `SO(d)` geodesics (`||R^T R - I||_F < 1e-14`), trimmed Karcher barycenter, QR-Stiefel LoRA pullback (`subspace_leak_fro < 1e-12` in float64 Frobenius norm) |
 | In-code pronunciation rules | `open_voice_bank/pronunciation.py` | Deterministic word/pattern rules + terminal cadence punctuation without weight retraining |
 | Portable LoRA engine | `open_voice_bank/lora_engine.py` | Rank-8 `.safetensors` (`lora_A`/`lora_B`), non-destructive `ScopedDeltaPatch`, zero base-weight mutation |
 | Dual-stream 16-codebook trainer | `open_voice_bank/trainer.py` | Exact `Qwen3TTSTalkerForConditionalGeneration` non-streaming layout + `forward_sub_talker_finetune` |
@@ -178,6 +183,7 @@ Open Voice Bank prevents this failure mode with three explicit safeguards:
 ### Upstream Credits & License
 
 * Base speech architecture: [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) (Alibaba Qwen Team, Apache-2.0).
+* Single-speaker verification reference audio: [Expresso](https://huggingface.co/datasets/ylacombe/expresso) (`ylacombe/expresso`, speaker `ex01`, **`CC-BY-NC-4.0`**, non-commercial). Redistributed Expresso-derived demo audio clips under `docs/wav/`, `docs/mp3/`, and `docs/board_export/` carry the non-commercial `CC-BY-NC-4.0` restriction.
 * Optional local offline transcription: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT).
 * Low-rank adapter structure inspired by [ai-toolkit](https://github.com/ostris/ai-toolkit) (MIT).
 * This repository is released under **Apache-2.0** with the Axiom-0 / MITNC-1.0 Section 2 exclusion and Appendix A ([`LICENSE`](LICENSE)).

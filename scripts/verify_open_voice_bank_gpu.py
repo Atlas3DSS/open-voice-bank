@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import pathlib
+import resource
 import sys
 import time
 from typing import Any, Dict, List
@@ -211,8 +213,11 @@ href="https://github.com/Atlas3DSS/open-voice-bank">\
 Atlas3DSS/open-voice-bank</a>.</p>
   <div class="notice"><strong>Apache-2.0 AS-IS Notice:</strong> \
 {html.escape(AS_IS_NOTICE)} All audio clips below were synthesized from open \
-CC-BY Expresso single-speaker reference audio (<code>ex01</code>) on local \
-GPU hardware.</div>
+CC-BY-NC-4.0 Expresso single-speaker reference audio \
+(<code>ylacombe/expresso</code>, <code>ex01</code>, non-commercial) on local \
+GPU hardware; redistributed Expresso-derived clips under \
+<code>docs/wav/</code>, <code>docs/mp3/</code>, and \
+<code>docs/board_export/</code> are non-commercial under CC-BY-NC-4.0.</div>
 
   <div class="stats">
     <div class="stat"><b>{fb["lora_size_mb"]} MB</b><span>Portable Full Voice \
@@ -275,18 +280,35 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--refs-manifest",
-        default="/mnt/storage16tb/audio_manifold_factory"
-        "/refs/refs_manifest.json",
+        default=os.environ.get("OVB_REFS_MANIFEST"),
+        help="Path to refs_manifest.json (or set OVB_REFS_MANIFEST).",
     )
-    ap.add_argument("--hf-cache", default="/mnt/storage16tb/qmd_1111/hf_cache")
+    ap.add_argument(
+        "--hf-cache",
+        default=os.environ.get("OVB_HF_CACHE"),
+        help="Path to local Hugging Face cache (or set OVB_HF_CACHE).",
+    )
     ap.add_argument(
         "--asr-dir",
-        default="/mnt/storage16tb/omni_912_phase0/packetC_audio"
-        "/models/faster_whisper_turbo_ct2",
+        default=os.environ.get("OVB_ASR_DIR"),
+        help="Path to local faster-whisper CT2 model dir (or set OVB_ASR_DIR).",
     )
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--steps", type=int, default=80)
     args = ap.parse_args()
+    missing = [
+        flag
+        for flag, val in [
+            ("--refs-manifest / OVB_REFS_MANIFEST", args.refs_manifest),
+            ("--hf-cache / OVB_HF_CACHE", args.hf_cache),
+            ("--asr-dir / OVB_ASR_DIR", args.asr_dir),
+        ]
+        if not val
+    ]
+    if missing:
+        ap.error(
+            "Missing required local input path(s): " + ", ".join(missing)
+        )
 
     t0 = time.time()
     out_dir = pathlib.Path(args.out_dir)
@@ -477,6 +499,7 @@ def main() -> int:
         wav: np.ndarray,
         qa: Dict[str, Any],
         compute_wer: bool = True,
+        synth_elapsed_s: float | None = None,
     ) -> Dict[str, Any]:
         """Save a clip and return its playback paths and measurements."""
         wp = docs_dir / "wav" / f"{slug}.wav"
@@ -485,6 +508,11 @@ def main() -> int:
         has_mp3 = encode_mp3_if_available(wp, mp)
         wer_val, hyp = _asr_wer(wp, text) if compute_wer else (None, "")
         cos_clean = round(cosine_sim(_spk_emb(wav), clean_spk_ref), 4)
+        rtf = (
+            round(synth_elapsed_s / max(float(qa.get("duration_s", 0.0)), 1e-6), 4)
+            if synth_elapsed_s is not None
+            else None
+        )
         print(
             f"[ovb-clip] {slug}: dur={qa['duration_s']}s "
             f"peak={qa['peak_dbfs']}dBFS "
@@ -502,6 +530,10 @@ def main() -> int:
             "wer": wer_val,
             "asr_hyp": hyp,
             "spk_cos_clean": cos_clean,
+            "synth_elapsed_s": (
+                round(synth_elapsed_s, 4) if synth_elapsed_s is not None else None
+            ),
+            "real_time_factor": rtf,
         }
 
     test_sentence = (
@@ -525,9 +557,11 @@ def main() -> int:
         )
     )
     # 4b) Open Voice Bank unclipped full sentence
+    t_syn = time.perf_counter()
     ok_wav, ok_meta = syn_full.synthesize(
         test_sentence, emotion="warm", emotion_strength=0.60, seed=4201
     )
+    ok_elapsed = time.perf_counter() - t_syn
     comparison_clips.append(
         _save_demo(
             "02_ovb_unclipped_full_sentence",
@@ -536,6 +570,7 @@ def main() -> int:
             test_sentence,
             ok_wav,
             ok_meta["audio_qa"],
+            synth_elapsed_s=ok_elapsed,
         )
     )
 
@@ -560,6 +595,7 @@ def main() -> int:
         ]
     ):
         cad = "slow_clear" if emo_k == "clear" else "natural"
+        t_syn = time.perf_counter()
         w, meta = syn_full.synthesize(
             emo_sentence,
             emotion=emo_k,
@@ -567,6 +603,7 @@ def main() -> int:
             cadence=cad,
             seed=4300 + idx,
         )
+        emo_elapsed = time.perf_counter() - t_syn
         emotion_clips.append(
             _save_demo(
                 f"emo_{idx + 1:02d}_{emo_k}",
@@ -574,6 +611,7 @@ def main() -> int:
                 emo_sentence,
                 w,
                 meta["audio_qa"],
+                synth_elapsed_s=emo_elapsed,
             )
         )
 
@@ -663,12 +701,23 @@ def main() -> int:
         if ph.get("mp3"):
             ph["mp3"] = f"board_export/{ph['mp3']}"
 
+    peak_gpu_vram_mb = (
+        round(float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0), 2)
+        if torch.cuda.is_available()
+        else None
+    )
+    peak_host_rss_mb = round(
+        float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) / 1024.0, 2
+    )
     report = {
         "schema_version": "ovb_gpu_verification_report_v1",
         "ovb_version": __version__,
         "created_utc": utc_now(),
+        "certifies_zero_unknowns": False,
         "notice": AS_IS_NOTICE,
         "elapsed_s": round(time.time() - t0, 2),
+        "peak_gpu_vram_mb": peak_gpu_vram_mb,
+        "peak_host_rss_mb": peak_host_rss_mb,
         "degraded_input_mean_clipped_fraction": round(
             float(np.mean(degraded_input_clip_fracs)), 4
         ),
