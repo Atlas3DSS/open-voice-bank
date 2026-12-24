@@ -14,6 +14,7 @@ Addresses three concrete causes of clipped or jarring TTS/AAC audio in code:
 
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import math
 import pathlib
@@ -255,6 +256,54 @@ def analyze_audio_quality(
     }
 
 
+@lru_cache(maxsize=16)
+def _cached_hp_block_kernel(
+    alpha: float,
+    block: int,
+) -> Tuple[int, np.ndarray, np.ndarray]:
+    """Cache immutable FFT response and carry decay powers for 1-pole HPF (T1)."""
+    fft_n = 1 << (2 * block - 1).bit_length()
+    pows = alpha ** np.arange(block, dtype=np.float64)
+    h_spec = np.fft.rfft(pows, n=fft_n)
+    a_pows = alpha * pows
+    h_spec.setflags(write=False)
+    a_pows.setflags(write=False)
+    return fft_n, h_spec, a_pows
+
+
+def _highpass_1pole_block_fft(
+    x: np.ndarray,
+    alpha: float,
+    block: int = 4096,
+) -> np.ndarray:
+    """Apply exact 1-pole high-pass IIR y[n] = alpha*(y[n-1] + x[n] - x[n-1]).
+
+    Uses cached block-FFT zero-state convolution plus scalar cross-block state
+    carry in float64 so throughput stays vectorized with zero extra deps.
+    """
+    n = x.size
+    if n <= 1:
+        return x.copy()
+    x64 = x.astype(np.float64, copy=False)
+    u = np.empty(n, dtype=np.float64)
+    u[0] = x64[0]
+    u[1:] = alpha * (x64[1:] - x64[:-1])
+    b = min(block, n)
+    fft_n, h_spec, a_pows = _cached_hp_block_kernel(alpha, b)
+    y = np.empty(n, dtype=np.float64)
+    carry = 0.0
+    for start in range(0, n, b):
+        end = min(start + b, n)
+        seg = u[start:end]
+        m = seg.size
+        z = np.fft.irfft(np.fft.rfft(seg, n=fft_n) * h_spec, n=fft_n)[:m]
+        if carry != 0.0:
+            z += carry * a_pows[:m]
+        y[start:end] = z
+        carry = float(z[-1])
+    return y.astype(np.float32)
+
+
 def unclipped_master(
     wav: np.ndarray,
     sr: int = SAMPLE_RATE_HZ,
@@ -299,16 +348,7 @@ def unclipped_master(
     rc = 1.0 / (2.0 * math.pi * 40.0)
     dt = 1.0 / float(sr)
     alpha = rc / (rc + dt)
-    hp = np.empty_like(x)
-    hp[0] = x[0]
-    prev_y = float(x[0])
-    prev_x = float(x[0])
-    for i in range(1, x.size):
-        xi = float(x[i])
-        prev_y = alpha * (prev_y + xi - prev_x)
-        hp[i] = prev_y
-        prev_x = xi
-    x = hp
+    x = _highpass_1pole_block_fft(x, alpha)
 
     # 2. Trim only excessive outer dead air while preserving natural breath.
     frame = max(1, int(0.015 * sr))

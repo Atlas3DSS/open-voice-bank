@@ -7,10 +7,23 @@ any model weights.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import pathlib
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+
+@lru_cache(maxsize=256)
+def _compile_word_pat(word: str) -> re.Pattern[str]:
+    """Compile and cache case-insensitive whole-word override regex (T1 FSA)."""
+    return re.compile(rf"(?i)\b{re.escape(word)}\b")
+
+
+@lru_cache(maxsize=256)
+def _compile_pattern(pattern: str) -> re.Pattern[str]:
+    """Compile and cache user-defined orthographic/phoneme regex (T1 FSA)."""
+    return re.compile(pattern)
 
 DEFAULT_RULES: Dict[str, Any] = {
     "schema_version": "ovb_pronunciation_rules_v1",
@@ -90,7 +103,7 @@ def apply_pronunciation_rules(
     overrides: Dict[str, str] = r.get("word_overrides") or {}
     for src in sorted(overrides.keys(), key=len, reverse=True):
         dst = str(overrides[src])
-        pat = re.compile(rf"(?i)\b{re.escape(src)}\b")
+        pat = _compile_word_pat(src)
         if pat.search(out):
             out = pat.sub(dst, out)
             applied.append({"kind": "word_override", "from": src, "to": dst})
@@ -101,7 +114,7 @@ def apply_pronunciation_rules(
         rep_s = str(sub.get("replacement") or "")
         if not pat_s:
             continue
-        pat = re.compile(pat_s)
+        pat = _compile_pattern(pat_s)
         if pat.search(out):
             out = pat.sub(rep_s, out)
             applied.append({"kind": "pattern", "from": pat_s, "to": rep_s})

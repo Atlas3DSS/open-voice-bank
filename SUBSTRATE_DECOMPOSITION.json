@@ -1,0 +1,310 @@
+{
+  "schema": "atlas_phase2_substrate_decomposition/v1",
+  "repo": "open-voice-bank",
+  "phase": "phase2_atomic_substrate_decomposition",
+  "transition": "t1->t2",
+  "t1_commit_sha": "f004777",
+  "status": "DECOMPOSED_PUSHED_DOWN",
+  "note": "Eliminated the per-sample interpreted Python IIR loop in unclipped_master via a T1-cached block-FFT prefix recurrence kernel (5.0x speedup, 0.0 ULP exact) and cached compiled regex FSAs in pronunciation.py (2.04x speedup, exact output). Neural backbone remains strictly scoped to <= 4B (Qwen3-TTS 1.7B) with reversible ScopedDeltaPatch (Toggle-OFF=0.0).",
+  "certifies_zero_unknowns": false,
+  "hardware_and_runtime": {
+    "os": "Linux",
+    "python": "python3 (CPU for offline DSP/math/interop/server; optional PyTorch GPU for <=4B Qwen3-TTS 1.7B)",
+    "dependencies": [
+      "numpy",
+      "python_stdlib",
+      "optional:torch/safetensors/qwen-tts"
+    ],
+    "gpu_required": false
+  },
+  "tier_summary": {
+    "T0_VL_EXACT": [
+      "open_voice_bank/audio_dsp.py:sha256_file",
+      "open_voice_bank/interop.py:export_obz_package",
+      "open_voice_bank/lora_engine.py:ScopedDeltaPatch",
+      "open_voice_bank/pronunciation.py:DEFAULT_RULES",
+      "open_voice_bank/pronunciation.py:load_pronunciation_rules"
+    ],
+    "T1_NGRAM_LUT": [
+      "open_voice_bank/audio_dsp.py:_cached_hp_block_kernel",
+      "open_voice_bank/pronunciation.py:_compile_word_pat",
+      "open_voice_bank/pronunciation.py:_compile_pattern",
+      "open_voice_bank/pronunciation.py:apply_pronunciation_rules",
+      "open_voice_bank/audiobook.py:parse_narration_script",
+      "open_voice_bank/audiobook.py:_split_long_paragraph",
+      "open_voice_bank/interop.py:parse_ssml"
+    ],
+    "T2_LOW_LEVEL_KERNEL": [
+      "open_voice_bank/__init__.py",
+      "open_voice_bank/audio_dsp.py:find_ffmpeg",
+      "open_voice_bank/audio_dsp.py:read_pcm16_wav",
+      "open_voice_bank/audio_dsp.py:write_pcm16_wav",
+      "open_voice_bank/audio_dsp.py:linear_resample",
+      "open_voice_bank/audio_dsp.py:load_any_audio_24k",
+      "open_voice_bank/audio_dsp.py:analyze_audio_quality",
+      "open_voice_bank/audio_dsp.py:_highpass_1pole_block_fft",
+      "open_voice_bank/audio_dsp.py:unclipped_master",
+      "open_voice_bank/audio_dsp.py:slice_long_recording_vad",
+      "open_voice_bank/audio_dsp.py:encode_mp3_if_available",
+      "open_voice_bank/audiobook.py:render_audiobook_chapter",
+      "open_voice_bank/manifold_math.py:unit_vec",
+      "open_voice_bank/manifold_math.py:geodesic_angle_deg",
+      "open_voice_bank/manifold_math.py:apply_so_d_geodesic",
+      "open_voice_bank/manifold_math.py:apply_tangent_prosody_shift",
+      "open_voice_bank/manifold_math.py:robust_spherical_barycenter",
+      "open_voice_bank/manifold_math.py:project_out_artifact_direction",
+      "open_voice_bank/manifold_math.py:orthogonal_lora_subspace_pullback",
+      "open_voice_bank/lora_engine.py:collect_target_modules",
+      "open_voice_bank/lora_engine.py:resolve_module_by_key",
+      "open_voice_bank/lora_engine.py:save_lora_factors",
+      "open_voice_bank/lora_engine.py:load_lora_factors",
+      "open_voice_bank/lora_engine.py:factors_to_dense_deltas",
+      "open_voice_bank/lora_engine.py:compose_orthogonal_loras",
+      "open_voice_bank/cli.py:main",
+      "open_voice_bank/server.py:wav_array_to_bytes",
+      "open_voice_bank/server.py:create_server",
+      "tests/test_open_voice_bank.py:TestOpenVoiceBank"
+    ],
+    "T3_MINIMAL_NEURAL_RESIDUAL": [
+      "open_voice_bank/synthesizer.py:load_emotion_profiles",
+      "open_voice_bank/synthesizer.py:OpenVoiceSynthesizer",
+      "open_voice_bank/trainer.py:utc_now",
+      "open_voice_bank/trainer.py:load_qwen_tts",
+      "open_voice_bank/trainer.py:prepare_clips_from_folder",
+      "open_voice_bank/trainer.py:_build_dual_stream_teacher_forcing",
+      "open_voice_bank/trainer.py:train_voice_bank",
+      "scripts/verify_open_voice_bank_gpu.py"
+    ]
+  },
+  "modules": [
+    {
+      "path": "open_voice_bank/__init__.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Package version and AS-IS notice constants",
+      "functions": []
+    },
+    {
+      "path": "open_voice_bank/audio_dsp.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Pure NumPy + stdlib wave/hashlib/subprocess audio DSP, VAD, and mastering",
+      "functions": [
+        {
+          "name": "sha256_file",
+          "tier": "T0_VL_EXACT",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        },
+        {
+          "name": "_cached_hp_block_kernel",
+          "tier": "T1_NGRAM_LUT",
+          "action": "PUSHED_DOWN_T2_TO_T1",
+          "change": "Caches immutable float64 FFT impulse spectrum and carry powers for 1-pole 40Hz HPF"
+        },
+        {
+          "name": "_highpass_1pole_block_fft",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "PUSHED_DOWN_PYTHON_LOOP_TO_BLOCK_FFT",
+          "change": "Replaced O(N) CPython per-sample IIR for-loop with 4096-sample block-FFT zero-state convolution + exact scalar cross-block state carry"
+        },
+        {
+          "name": "unclipped_master",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "PUSHED_DOWN_PYTHON_LOOP_TO_BLOCK_FFT",
+          "parity": "master_5s_max_abs_diff=0.0, master_30s_max_abs_diff=0.0, qa_exact=true (0-ULP bit-exact)",
+          "measured_delta": {
+            "workload_5s": "5s 24kHz clipped sine + DC (3-run median CPU)",
+            "t1_5s_ms": 16.671,
+            "t2_5s_ms": 3.364,
+            "speedup_5s_x": 4.956,
+            "workload_30s": "30s 24kHz clipped sine + DC (3-run median CPU)",
+            "t1_30s_ms": 98.102,
+            "t2_30s_ms": 19.327,
+            "speedup_30s_x": 5.076
+          },
+          "kill_predicate": "Reject if waveform max_abs_diff > 1e-6, clipped_samples > 0, or peak_dbfs > -3.45"
+        },
+        {
+          "name": "find_ffmpeg, read_pcm16_wav, write_pcm16_wav, linear_resample, load_any_audio_24k, analyze_audio_quality, slice_long_recording_vad, encode_mp3_if_available",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/pronunciation.py",
+      "tier": "T1_NGRAM_LUT",
+      "substrate": "Cached compiled regex FSA dictionary + deterministic cadence rules",
+      "functions": [
+        {
+          "name": "load_pronunciation_rules",
+          "tier": "T0_VL_EXACT",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        },
+        {
+          "name": "_compile_word_pat, _compile_pattern",
+          "tier": "T1_NGRAM_LUT",
+          "action": "PUSHED_DOWN_T2_TO_T1",
+          "change": "LRU-caches compiled regex FSAs (maxsize=256) across repeated synthesis calls"
+        },
+        {
+          "name": "apply_pronunciation_rules",
+          "tier": "T1_NGRAM_LUT",
+          "action": "PUSHED_DOWN_CACHED_FSA",
+          "parity": "pron_exact=true (identical spoken text and applied_rules list)",
+          "measured_delta": {
+            "workload": "200 calls with 40 word overrides (3-run median CPU)",
+            "t1_ms": 13.188,
+            "t2_ms": 6.477,
+            "speedup_x": 2.036
+          },
+          "kill_predicate": "Reject if rewritten string or applied_rules differs from t=1"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/manifold_math.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Exact float64 SO(d) Givens rotations, tangent transport, trimmed Karcher barycenter, thin-SVD QR-Stiefel pullback",
+      "functions": [
+        {
+          "name": "unit_vec, geodesic_angle_deg, apply_so_d_geodesic, apply_tangent_prosody_shift, robust_spherical_barycenter, project_out_artifact_direction, orthogonal_lora_subspace_pullback",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC",
+          "kill_predicate": "Reject if orthogonality_err >= 1e-12, norm_err >= 1e-5, or subspace_leak_fro >= 1e-10"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/lora_engine.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Zero-pickle safetensors/npz LoRA factor I/O + orthogonal composition + reversible ScopedDeltaPatch (Toggle-OFF=0.0)",
+      "functions": [
+        {
+          "name": "collect_target_modules, resolve_module_by_key, save_lora_factors, load_lora_factors, factors_to_dense_deltas, compose_orthogonal_loras",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        },
+        {
+          "name": "ScopedDeltaPatch",
+          "tier": "T0_VL_EXACT",
+          "toggle_off_zero_drift": true,
+          "action": "ALREADY_MINIMAL_ATOMIC",
+          "kill_predicate": "Reject if base weights fail exact restoration on context exit or scale=0.0 causes drift"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/audiobook.py",
+      "tier": "T1_NGRAM_LUT",
+      "substrate": "Deterministic regex script parser + chapter mastering orchestrator",
+      "functions": [
+        {
+          "name": "parse_narration_script, _split_long_paragraph",
+          "tier": "T1_NGRAM_LUT",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        },
+        {
+          "name": "render_audiobook_chapter",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/interop.py",
+      "tier": "T1_NGRAM_LUT",
+      "substrate": "Stdlib XML SSML parser + ZIP/JSON Open Board Format (.obz) packager",
+      "functions": [
+        {
+          "name": "parse_ssml",
+          "tier": "T1_NGRAM_LUT",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        },
+        {
+          "name": "export_obz_package",
+          "tier": "T0_VL_EXACT",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/cli.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Stdlib argparse CLI dispatcher",
+      "functions": [
+        {
+          "name": "main",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/server.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Zero-framework stdlib ThreadingHTTPServer Web Studio and /v1/audio/speech endpoint",
+      "functions": [
+        {
+          "name": "wav_array_to_bytes, create_server",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "ALREADY_MINIMAL_ATOMIC"
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/synthesizer.py",
+      "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+      "substrate": "Qwen3-TTS-12Hz-1.7B (<=4B) neural synthesis wrapper with reversible rank-8 LoRA (Toggle-OFF=0.0)",
+      "toggle_off_zero_drift": true,
+      "functions": [
+        {
+          "name": "load_emotion_profiles, OpenVoiceSynthesizer",
+          "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+          "action": "RETAINED_NEURAL_RESIDUAL",
+          "justification": "Neural prosody and 16-codebook RVQ acoustic generation on 1.7B (<=4B) backbone cannot be replaced by T0/T1/T2 tables without unverified perceptual regression; reversible via lora_scale=0.0 and ScopedDeltaPatch."
+        }
+      ]
+    },
+    {
+      "path": "open_voice_bank/trainer.py",
+      "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+      "substrate": "Dual-stream teacher-forcing rank-8 LoRA trainer for Qwen3-TTS-12Hz-1.7B (<=4B)",
+      "toggle_off_zero_drift": true,
+      "functions": [
+        {
+          "name": "utc_now, load_qwen_tts, prepare_clips_from_folder, _build_dual_stream_teacher_forcing, train_voice_bank",
+          "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+          "action": "RETAINED_NEURAL_RESIDUAL",
+          "justification": "Gradient-based rank-8 LoRA optimization requires PyTorch autograd on <=4B model."
+        }
+      ]
+    },
+    {
+      "path": "scripts/verify_open_voice_bank_gpu.py",
+      "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+      "substrate": "End-to-end GPU verification harness (<=4B Qwen3-TTS)",
+      "functions": [
+        {
+          "name": "cosine_sim, simple_wer, build_synthetic_clipped_stitched_baseline, degrade_clip_synthetically, build_docs_html, main",
+          "tier": "T3_MINIMAL_NEURAL_RESIDUAL",
+          "action": "RETAINED_GPU_HARNESS"
+        }
+      ]
+    },
+    {
+      "path": "tests/test_open_voice_bank.py",
+      "tier": "T2_LOW_LEVEL_KERNEL",
+      "substrate": "Offline deterministic CPU unit test suite (8 tests)",
+      "functions": [
+        {
+          "name": "TestOpenVoiceBank",
+          "tier": "T2_LOW_LEVEL_KERNEL",
+          "action": "VERIFIER_UNCHANGED"
+        }
+      ]
+    }
+  ],
+  "limitations_and_unknowns": [
+    "Offline verification ran the 8-test CPU suite (audio_dsp, manifold_math, lora_engine, pronunciation, audiobook, interop, HTTP server); GPU Qwen3-TTS 1.7B inference/training was not re-executed in this CPU-only decomposition pass.",
+    "Non-Python bridge files (Kotlin/Swift) and notebook/launcher files were inspected as static integration shims and left unchanged."
+  ]
+}
